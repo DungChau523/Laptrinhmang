@@ -1,0 +1,8 @@
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; background: #f0f4f8; color: #17283b; }
+button, input { font: inherit; }
+button { border: 0; border-radius: 10px; background: #176859; color: white; padding: 12px 22px; cursor: pointer; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+input { width: 100%; padding: 12px; border: 1px solid #ccd6df; border-radius: 10px; background: white; color: #17283b; }
+input:focus-visible, button:focus-visible { outline: 3px solid #65bca9; outline-offset: 2px; }
+
