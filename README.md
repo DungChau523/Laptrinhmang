@@ -51,15 +51,15 @@ Các phiên bản được lưu trong `backend/requirements.txt` và `frontend/p
 
 - `GET /api/health/`: kiểm tra backend.
 - `GET /api/rooms/general/messages/`: 100 tin gần nhất, theo thứ tự cũ đến mới.
-- `ws://127.0.0.1:8000/ws/chat/general/`: kết nối chat.
+- `ws://127.0.0.1:8000/ws/chat/general/?username=Minh`: kết nối chat (`username` gắn theo phiên kết nối).
 
 Payload gửi qua WebSocket:
 
 ```json
-{"username": "Minh", "content": "Xin chào!"}
+{"content": "Xin chào!"}
 ```
 
-Server trả `id`, `room`, `username`, `content`, `created_at` hoặc một object có `error`.
+Server trả `id`, `room`, `username`, `content`, `created_at`, `is_own` hoặc một object có `error`.
 Tên phòng: 1–50 ký tự chữ ASCII, số, gạch ngang/gạch dưới. Tên hiển thị tối đa 40 ký tự; tin nhắn tối đa 2000 ký tự.
 
 ## Kiểm tra

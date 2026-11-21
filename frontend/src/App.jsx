@@ -7,6 +7,7 @@ export default function App() {
   const [session, setSession] = useState(null)
   const [messages, setMessages] = useState([])
   const [content, setContent] = useState('')
+  const [sending, setSending] = useState(false)
   const [status, setStatus] = useState('Chưa kết nối')
   const [error, setError] = useState('')
   const socket = useRef(null)
@@ -16,7 +17,9 @@ export default function App() {
     if (!session) return
     let active = true
     const controller = new AbortController()
-    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws/chat/${session.room}/`)
+    const ws = new WebSocket(
+      `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws/chat/${session.room}/?username=${encodeURIComponent(session.username)}`
+    )
     socket.current = ws
     ws.onopen = async () => {
       if (!active) return
@@ -39,18 +42,25 @@ export default function App() {
         message = null
       }
       if (!message || typeof message !== 'object' || Array.isArray(message)) {
+        setSending(false)
         setError('Nhận được dữ liệu không hợp lệ từ máy chủ.')
         return
       }
       if (message.error) {
+        setSending(false)
         setError(typeof message.error === 'string' ? message.error : JSON.stringify(message.error))
         return
       }
       if (message.id == null || typeof message.username !== 'string' || typeof message.content !== 'string') return
+      if (message.is_own) {
+        setSending(false)
+        setContent('')
+        setError('')
+      }
       setMessages(current => current.some(m => m.id === message.id) ? current : [...current, message])
     }
-    ws.onclose = () => { if (active) setStatus('Mất kết nối — hãy rời phòng và vào lại') }
-    ws.onerror = () => { if (active) setError('Không thể kết nối. Kiểm tra backend tại cổng 8000.') }
+    ws.onclose = () => { if (active) { setSending(false); setStatus('Mất kết nối — hãy rời phòng và vào lại') } }
+    ws.onerror = () => { if (active) { setSending(false); setError('Không thể kết nối. Kiểm tra backend tại cổng 8000.') } }
     return () => { active = false; controller.abort(); ws.close(); socket.current = null }
   }, [session])
 
@@ -61,16 +71,22 @@ export default function App() {
     if (!username.trim() || !/^[a-zA-Z0-9_-]{1,50}$/.test(room)) return
     setError('')
     setMessages([])
+    setSending(false)
     setStatus('Đang kết nối...')
     setSession({ username: username.trim(), room })
   }
 
   function send(event) {
     event.preventDefault()
-    if (!content.trim() || socket.current?.readyState !== WebSocket.OPEN) return
-    socket.current.send(JSON.stringify({ username: session.username, content: content.trim() }))
-    setContent('')
-    setError('')
+    const text = content.trim()
+    if (!text || sending || socket.current?.readyState !== WebSocket.OPEN) return
+    try {
+      socket.current.send(JSON.stringify({ content: text }))
+    } catch {
+      setError('Không thể gửi tin nhắn.')
+      return
+    }
+    setSending(true)
   }
 
   return (
@@ -86,13 +102,13 @@ export default function App() {
         </form>
       ) : (
         <section className="card">
-          <div className="room"><div><strong>#{session.room}</strong><small role="status">{status}</small></div><button className="secondary" onClick={() => { setSession(null); setError(''); setContent('') }}>Rời phòng</button></div>
+          <div className="room"><div><strong>#{session.room}</strong><small role="status">{status}</small></div><button className="secondary" onClick={() => { setSession(null); setSending(false); setError(''); setContent('') }}>Rời phòng</button></div>
           <div className="messages" role="log" aria-label="Tin nhắn">
             {messages.length === 0 && <p className="hint">Chưa có tin nhắn. Hãy gửi lời chào!</p>}
-            {messages.map(message => <article className={message.username === session.username ? 'message own' : 'message'} key={message.id}><div><strong>{message.username}</strong><time>{new Date(message.created_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</time></div><p>{message.content}</p></article>)}
+            {messages.map(message => <article className={(message.is_own ?? message.username === session.username) ? 'message own' : 'message'} key={message.id}><div><strong>{message.username}</strong><time>{new Date(message.created_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</time></div><p>{message.content}</p></article>)}
             <div ref={bottom} />
           </div>
-          <form className="compose" onSubmit={send}><input aria-label="Nội dung tin nhắn" placeholder="Nhập tin nhắn..." maxLength={2000} value={content} onChange={e => setContent(e.target.value)} /><button disabled={status !== 'Đã kết nối' || !content.trim()}>Gửi</button></form>
+          <form className="compose" onSubmit={send}><input aria-label="Nội dung tin nhắn" placeholder="Nhập tin nhắn..." maxLength={2000} readOnly={sending} value={content} onChange={e => setContent(e.target.value)} /><button disabled={status !== 'Đã kết nối' || sending || !content.trim()}>Gửi</button></form>
         </section>
       )}
       {error && <p className="error" role="alert">{error}</p>}
