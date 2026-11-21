@@ -32,11 +32,21 @@ export default function App() {
     }
     ws.onmessage = event => {
       if (!active) return
-      const message = JSON.parse(event.data)
+      let message
+      try {
+        message = JSON.parse(event.data)
+      } catch {
+        message = null
+      }
+      if (!message || typeof message !== 'object' || Array.isArray(message)) {
+        setError('Nhận được dữ liệu không hợp lệ từ máy chủ.')
+        return
+      }
       if (message.error) {
         setError(typeof message.error === 'string' ? message.error : JSON.stringify(message.error))
         return
       }
+      if (message.id == null || typeof message.username !== 'string' || typeof message.content !== 'string') return
       setMessages(current => current.some(m => m.id === message.id) ? current : [...current, message])
     }
     ws.onclose = () => { if (active) setStatus('Mất kết nối — hãy rời phòng và vào lại') }
