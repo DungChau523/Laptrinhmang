@@ -17,5 +17,19 @@ label { display: grid; gap: 8px; font-weight: 600; }
 .compose { display: flex; gap: 10px; padding: 18px; border-top: 1px solid #e8edf2; }
 .error { color: #a32626; }
 footer { text-align: center; font-size: 12px; margin: 24px 0; }
+.account { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
+h2 { font-size: 20px; margin: 0 0 12px; }
+.create-room, .room-list, .members { padding: 22px; }
+.create-room { margin-bottom: 20px; }
+.inline-form { display: flex; gap: 12px; align-items: flex-end; }
+.inline-form label { flex: 1; min-width: 0; }
+.inline-form button { flex-shrink: 0; }
+.members { border-bottom: 1px solid #e8edf2; overflow-wrap: anywhere; }
+.members p { margin-top: 0; }
+.room-item { display: block; width: 100%; text-align: left; margin-top: 12px; background: #f0f4f8; color: #17283b; overflow-wrap: anywhere; }
+.room-item span { display: block; font-size: 13px; color: #5c6f80; margin-top: 6px; }
+.success { color: #176859; margin-bottom: 0; }
+.padded { padding: 0 20px; }
+@media (max-width: 540px) { .inline-form { align-items: stretch; flex-direction: column; } }
 @media (max-width: 540px) { main { margin-top: 24px; } h1 { font-size: 30px; } .messages { height: 50vh; padding: 14px; } }
 

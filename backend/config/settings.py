@@ -24,8 +24,15 @@ SECRET_KEY = 'django-insecure-_-65p-o(13n%fdl55q4(3c@ft&r966w$(l0tc07!*$n0in9$$+
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
+LOGIN_FAILURE_LIMIT = 5
+LOGIN_LOCKOUT_SECONDS = 300
+CSRF_FAILURE_VIEW = 'chat.api.errors.csrf_failure'
 
 ALLOWED_HOSTS = ['localhost', '127.0.0.1', '[::1]']
+CSRF_TRUSTED_ORIGINS = [
+    'http://localhost:5173', 'http://127.0.0.1:5173',
+    'http://localhost:18080', 'http://127.0.0.1:18080',
+]
 
 
 # Application definition
@@ -78,6 +85,8 @@ CHANNEL_LAYERS = {'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}
 
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
+
+MIGRATION_MODULES = {'chat': 'chat.database.migrations'}
 
 DATABASES = {
     'default': {
