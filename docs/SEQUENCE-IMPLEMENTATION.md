@@ -48,7 +48,7 @@ Rate limit dùng hash của REMOTE_ADDR + username, không tin header IP do clie
 ## Kiểm chứng
 
 - 17 tests backend trên SQLite: API, service, auth, quyền phòng, WebSocket và cleanup.
-- 10 tests frontend bằng Node test runner: form, HTTP error, retryAfter, race history/realtime, disconnect, abort, gửi tin và dữ liệu server không hợp lệ.
+- 11 tests frontend bằng Node test runner: form, HTTP error, retryAfter, race history/realtime, disconnect, abort, gửi tin, dữ liệu server không hợp lệ và chỉ xóa draft khi chính kết nối gửi nhận xác nhận.
 - `npm run build` đạt.
 - `Test-Local.ps1 -BaseUrl http://127.0.0.1:5173` đạt: hai tài khoản riêng, CSRF/session qua Vite, tạo phòng, thêm thành viên, hai WebSocket thật và lịch sử database.
 - Chưa chạy lại bộ tests trên PostgreSQL/Redis trong lần thay đổi này; Docker cần build lại và migrate trước khi dùng.

@@ -122,6 +122,10 @@ Ví dụ gửi tin: `api/consumers.py` → `service/messages.py:send_message` �
 Mọi POST phải có CSRF token hợp lệ. WebSocket gửi `{"content":"Xin chào!"}`; trả id, room, username, content, created_at hoặc error.
 Tin nhắn tối đa 2000 ký tự. Tên phòng có thể trùng, định danh phòng là UUID riêng.
 
+WebSocket trả thêm `is_own` để xác nhận tin đến từ chính kết nối gửi. Ô nhập được giữ và tạm khóa trong lúc chờ xác nhận; lỗi server/mất kết nối mở khóa và giữ nội dung để thử lại. Tin từ tab khác không xóa draft hiện tại. Người gửi vẫn được xác thực bằng session, không lấy từ query string.
+
+Cấu hình source hỗ trợ `DJANGO_DEBUG`, `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` (danh sách phân cách bằng dấu phẩy). Khi `DJANGO_DEBUG=False` phải cung cấp secret key. Các biến này không thay thế toàn bộ cấu hình production trong hướng dẫn triển khai.
+
 Đăng ký: username 3–40 ký tự `[a-zA-Z0-9_-]`, email hợp lệ, mật khẩu ít nhất 8 ký tự và đạt `AUTH_PASSWORD_VALIDATORS`. Trùng username/email trả 409; đăng ký thành công trả 201 và đăng nhập ngay.
 Đăng nhập: sai tài khoản/mật khẩu trả chung 401; tài khoản vô hiệu hóa với mật khẩu đúng trả 403; thiếu/sai CSRF trả JSON 403. Sau 5 lần xác thực sai cho cùng địa chỉ kết nối backend + username trong cửa sổ 5 phút, trả 429 kèm Retry-After và khóa 5 phút kể từ lần thứ 5. Thành công xóa bộ đếm; hết hạn cho thử lại. Backend dùng REMOTE_ADDR, không tin X-Forwarded-For từ client; sau proxy, nhiều người có thể chia sẻ địa chỉ, nhưng bucket vẫn tách theo username. Production cần cấu hình proxy tin cậy/rate limit bổ sung phù hợp.
 Để tài khoản cũ không bị khóa ngoài ý muốn, đăng nhập vẫn nhận username/mật khẩu trước thời điểm siết quy tắc đăng ký.

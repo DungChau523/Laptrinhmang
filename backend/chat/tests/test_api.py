@@ -107,7 +107,10 @@ class ChatTests(TransactionTestCase):
                 self.assertTrue((await client.connect())[0])
             await clients[0].send_json_to({'username': 'outsider', 'content': 'Xin chào'})
             message = await clients[0].receive_json_from()
-            self.assertEqual(message, await clients[1].receive_json_from())
+            other_message = await clients[1].receive_json_from()
+            self.assertTrue(message.pop('is_own'))
+            self.assertFalse(other_message.pop('is_own'))
+            self.assertEqual(message, other_message)
             self.assertEqual(message['username'], 'owner')
             for bad in [{'content': '  '}, {'content': 'x' * 2001}, [], {}]:
                 await clients[0].send_json_to(bad)

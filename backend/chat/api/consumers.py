@@ -32,7 +32,7 @@ class ChatConsumer(JsonWebsocketConsumer):
         self.accept()
 
     def disconnect(self, close_code):
-        for group in self.groups_joined:
+        for group in getattr(self, 'groups_joined', []):
             async_to_sync(self.channel_layer.group_discard)(group, self.channel_name)
 
     def session_revoked(self, event):
@@ -59,8 +59,9 @@ class ChatConsumer(JsonWebsocketConsumer):
             self.close(code=4403)
             return
         async_to_sync(self.channel_layer.group_send)(
-            self.group, {'type': 'chat.message', 'message': MessageSerializer(message).data})
+            self.group, {'type': 'chat.message', 'message': MessageSerializer(message).data,
+                         'sender': self.channel_name})
 
     def chat_message(self, event):
-        self.send_json(event['message'])
+        self.send_json({**event['message'], 'is_own': event.get('sender') == self.channel_name})
 

@@ -7,6 +7,7 @@ import './App.css'
 function ChatRoom({ room, user, onBack, onUpdated, connectionRef, onExpired }) {
   const [messages, setMessages] = useState([])
   const [content, setContent] = useState('')
+  const [sending, setSending] = useState(false)
   const [status, setStatus] = useState('Đang kết nối...')
   const [error, setError] = useState('')
   const [memberError, setMemberError] = useState('')
@@ -19,6 +20,7 @@ function ChatRoom({ room, user, onBack, onUpdated, connectionRef, onExpired }) {
       url: `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws/chat/${room.id}/`,
       loadHistory: signal => api(`/rooms/${room.id}/messages/`, { signal }),
       onStatus: setStatus, onError: setError,
+      onSending: setSending, onSent: () => setContent(''),
       onHistory: history => setMessages(current => mergeMessages(current, history)),
       onMessage: message => setMessages(current => mergeMessages(current, [message])),
       onExpired,
@@ -34,7 +36,7 @@ function ChatRoom({ room, user, onBack, onUpdated, connectionRef, onExpired }) {
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages])
   function send(event) {
     event.preventDefault()
-    if (socket.current?.send(content)) setContent('')
+    socket.current?.send(content)
   }
   async function addMember(event) {
     event.preventDefault()
@@ -67,7 +69,7 @@ function ChatRoom({ room, user, onBack, onUpdated, connectionRef, onExpired }) {
       {messages.map(message => <article className={message.username === user.username ? 'message own' : 'message'} key={message.id}><div><strong>{message.username}</strong><time>{new Date(message.created_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</time></div><p>{message.content}</p></article>)}
       <div ref={bottom} />
     </div>
-    <form className="compose" onSubmit={send}><input aria-label="Nội dung tin nhắn" placeholder="Nhập tin nhắn..." maxLength={2000} value={content} onChange={e => setContent(e.target.value)} /><button disabled={status !== 'Đã kết nối' || !content.trim()}>Gửi</button></form>
+    <form className="compose" onSubmit={send}><input aria-label="Nội dung tin nhắn" placeholder="Nhập tin nhắn..." maxLength={2000} readOnly={sending} value={content} onChange={e => setContent(e.target.value)} /><button disabled={status !== 'Đã kết nối' || sending || !content.trim()}>{sending ? 'Đang gửi...' : 'Gửi'}</button></form>
     {error && <p className="error padded" role="alert">{error}</p>}
   </section>
 }

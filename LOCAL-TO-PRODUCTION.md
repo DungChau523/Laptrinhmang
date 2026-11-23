@@ -111,7 +111,7 @@ docker compose exec redis redis-cli ping
 docker compose exec postgres psql -U chat -d chat -c 'SELECT id, room, username, content FROM chat_message ORDER BY id DESC LIMIT 10;'
 ```
 
-Kỳ vọng: Django không báo lỗi, 17 tests backend đạt, Redis trả PONG, câu SELECT hiển thị tin đã gửi. Frontend có thêm 10 tests chạy bằng `npm test` tại thư mục frontend.
+Kỳ vọng: Django không báo lỗi, 17 tests backend đạt, Redis trả PONG, câu SELECT hiển thị tin đã gửi. Frontend có thêm 11 tests chạy bằng `npm test` tại thư mục frontend.
 Tests dùng database tạm `test_chat`, không xóa tin trong database `chat`. Chạy bộ tests khi bạn không đang demo, vì tests dùng chung Redis local.
 Tài khoản database local có quyền tạo database để Django chạy tests; production cần tài khoản với quyền hạn phù hợp hơn.
 

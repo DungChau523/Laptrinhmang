@@ -24,13 +24,14 @@ class FakeSocket {
 }
 const msg = id => ({ id, username: 'alice', content: 'hello', created_at: '2026-11-23T00:00:00Z' })
 function setup(loadHistory = async () => []) {
-  const state = { messages: [], errors: [], statuses: [], expired: 0 }
+  const state = { messages: [], errors: [], statuses: [], expired: 0, sending: false, sent: 0 }
   const connection = createChatConnection({
     url: 'ws://localhost/ws/chat/test/', WebSocketImpl: FakeSocket, loadHistory,
     onHistory: history => { state.messages = mergeMessages(state.messages, history) },
     onMessage: message => { state.messages = mergeMessages(state.messages, [message]) },
     onStatus: status => state.statuses.push(status), onError: error => state.errors.push(error),
     onExpired: () => state.expired++,
+    onSending: value => { state.sending = value }, onSent: () => state.sent++,
   })
   return { state, connection, ws: FakeSocket.last }
 }
@@ -79,6 +80,8 @@ test('send guards blank, oversized, connecting and disconnected states', async (
   for (const value of ['', '   ', 'x'.repeat(2001)]) assert.equal(connection.send(value), false)
   assert.equal(connection.send('  hello  '), true)
   assert.deepEqual(JSON.parse(ws.sent[0]), { content: 'hello' })
+  assert.equal(connection.send('duplicate'), false)
+  ws.message({ ...msg(1), is_own: true })
   assert.equal(connection.send('x'.repeat(2000)), true)
   ws.readyState = 3
   assert.equal(connection.send('offline'), false)
@@ -109,5 +112,22 @@ test('invalid server JSON and field errors show errors without crashing', async 
   ws.message(null)
   assert.equal(state.errors.length, 3)
   assert.deepEqual(state.messages, [])
+})
+
+test('draft clears only on confirmation from the sending socket', async () => {
+  const { state, ws, connection } = setup()
+  await ws.open()
+  connection.send('draft')
+  assert.equal(state.sending, true)
+  ws.message({ ...msg(1), is_own: false })
+  assert.equal(state.sent, 0)
+  assert.equal(state.sending, true)
+  ws.message({ error: 'Server rejected the message' })
+  assert.equal(state.sending, false)
+  assert.equal(state.sent, 0)
+  connection.send('retry')
+  ws.message({ ...msg(2), is_own: true })
+  assert.equal(state.sending, false)
+  assert.equal(state.sent, 1)
 })
 
