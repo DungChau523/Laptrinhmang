@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
 import { validateAuth } from './authValidation'
+import { Brand } from './components/Brand'
+import { Icon } from './components/Icon'
 
-export default function AuthForm({ onLogin, initialMode = 'login', adminPortal = false, onTogglePortal }) {
-  const [register, setRegister] = useState(initialMode === 'register' && !adminPortal)
+export default function AuthForm({ onLogin, adminPortal = false, onExitAdmin }) {
+  const [register, setRegister] = useState(false)
   const [values, setValues] = useState({ username: '', email: '', password: '', confirmPassword: '' })
+  const [showPassword, setShowPassword] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [retryAfter, setRetryAfter] = useState(0)
 
   useEffect(() => {
@@ -25,6 +29,7 @@ export default function AuthForm({ onLogin, initialMode = 'login', adminPortal =
   function change(event) {
     setValues(current => ({ ...current, [event.target.name]: event.target.value }))
     setError('')
+    setNotice('')
   }
 
   async function submit(event) {
@@ -38,15 +43,20 @@ export default function AuthForm({ onLogin, initialMode = 'login', adminPortal =
     }
     setBusy(true)
     setError('')
+    setNotice('')
     try {
       const data = register
         ? { ...values, username: values.username.trim(), email: values.email.trim() }
-        : { username: values.username.trim(), password: values.password }
+        : {
+            username: values.username.trim(),
+            password: values.password,
+            ...(adminPortal ? { scope: 'admin' } : {}),
+          }
       const result = await api(register ? '/auth/register/' : '/auth/login/', {
         method: 'POST',
         body: JSON.stringify(data),
       })
-      onLogin(result.user, result.message || '', adminPortal)
+      onLogin(result.user, result.message || '', adminPortal && Boolean(result.user?.is_admin))
     } catch (e) {
       setError(e.message)
       if (e.status === 429) setRetryAfter(e.retryAfter || 300)
@@ -60,20 +70,19 @@ export default function AuthForm({ onLogin, initialMode = 'login', adminPortal =
       <div className="admin-auth-page">
         <form className="admin-auth-card" onSubmit={submit} noValidate>
           <div className="admin-auth-brand">
-            <div className="brand-mark lg">✦</div>
+            <span className="brand__mark"><Icon name="shield" size={22} /></span>
             <h1>LAN Chat Admin</h1>
-            <p className="muted">Hệ thống quản trị mạng chat nội bộ Realtime</p>
-            <small className="muted">(LAN WebSocket Protocol Server)</small>
+            <p>Hệ thống quản trị mạng chat nội bộ Realtime</p>
           </div>
           <div className="admin-auth-banner">
-            <strong>Khu vực quản trị viên</strong>
-            <span>Đăng nhập bằng tài khoản để vào Bảng điều khiển AdminSF.</span>
+            <strong>Khu vực chỉ dành cho quản trị viên (Staff / Superuser)</strong>
+            <span>Tài khoản người dùng thông thường sẽ bị từ chối truy cập.</span>
           </div>
-          <label className="field">
-            <span>Tên tài khoản</span>
+          <label className="field field--auth">
+            <span>Tên tài khoản quản trị</span>
             <input
               name="username"
-              placeholder="Nhập tài khoản quản trị"
+              placeholder="Nhập tài khoản admin"
               value={values.username}
               onChange={change}
               required
@@ -81,162 +90,168 @@ export default function AuthForm({ onLogin, initialMode = 'login', adminPortal =
               autoComplete="username"
             />
           </label>
-          <label className="field">
+          <label className="field field--auth">
             <span>Mật khẩu</span>
-            <input
-              name="password"
-              type="password"
-              placeholder="Nhập mật khẩu"
-              value={values.password}
-              onChange={change}
-              required
-              maxLength={1024}
-              autoComplete="current-password"
-            />
+            <div className="password-wrap">
+              <input
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                placeholder="Nhập mật khẩu"
+                value={values.password}
+                onChange={change}
+                required
+                maxLength={1024}
+                autoComplete="current-password"
+              />
+              <button
+                type="button"
+                className="password-toggle"
+                onClick={() => setShowPassword(v => !v)}
+                aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+              >
+                <Icon name={showPassword ? 'eye-off' : 'eye'} size={18} />
+              </button>
+            </div>
           </label>
-          {error && <p className="alert-error" role="alert">{error}</p>}
-          {retryAfter > 0 && <p className="alert-info" role="status">Bạn có thể thử lại sau {retryAfter} giây.</p>}
-          <button className="btn-primary full" disabled={busy || missing || retryAfter > 0}>
+          {error && <p className="alert-banner alert-banner--error" role="alert">{error}</p>}
+          {retryAfter > 0 && <p className="alert-banner alert-banner--info" role="status">Thử lại sau {retryAfter} giây.</p>}
+          <button className="button button--primary auth-submit" disabled={busy || missing || retryAfter > 0}>
             {busy ? 'Đang xác thực...' : 'Đăng nhập Admin Console'}
           </button>
           <div className="auth-switch">
-            <button type="button" className="btn-link" onClick={onTogglePortal}>
-              ← Quay lại đăng nhập PulseChat
-            </button>
+            <button type="button" onClick={onExitAdmin}>← Quay lại đăng nhập PulseChat</button>
           </div>
-          <div className="admin-auth-foot">
-            Bảo mật lớp cục bộ (AES-256-GCM • CSRF) • Tương thích RFC 6455
-          </div>
+          <div className="admin-auth-foot">Bảo mật lớp cục bộ (AES-256-GCM • CSRF) • Tương thích RFC 6455</div>
         </form>
       </div>
     )
   }
 
   return (
-    <div className="auth-shell">
-      <aside className="auth-hero" aria-hidden="true">
-        <div className="hero-block-side" />
-        <div className="hero-block-bottom" />
-        <div className="hero-content">
-          <div className="hero-pill">
-            <span className="status-dot online" />
-            <span>Mạng nội bộ • Realtime WebSocket</span>
-          </div>
-          <h2>Kết nối nhanh chóng, bảo mật từng tin nhắn.</h2>
-          <p>
-            PulseChat mang lại trải nghiệm trò chuyện nhóm realtime với mã hóa AES-256-GCM khi lưu trữ và xác thực phiên an toàn.
-          </p>
-          <ul className="hero-features">
-            <li><span>✦</span> Phát tin tức thì qua Async Django Channels</li>
-            <li><span>✦</span> Mã hóa AES-256-GCM theo từng phòng chat</li>
-            <li><span>✦</span> Phân quyền thành viên & chống brute-force</li>
-          </ul>
-        </div>
-      </aside>
-
-      <section className="auth-panel">
-        <form className="auth-card" onSubmit={submit} noValidate>
-          <div className="brand-row">
-            <div className="brand-mark lg">✦</div>
-            <div>
-              <div className="brand-title">PulseChat</div>
-              <div className="brand-sub">NHẮN TIN TRỰC TIẾP QUA MẠNG LAN</div>
-            </div>
-          </div>
-
-          <div className="auth-heading">
+    <main className="auth-screen">
+      <div className="auth-color-panel" aria-hidden="true"><div /></div>
+      <section className="auth-content">
+        <div className="auth-brand"><Brand /></div>
+        <div className={`auth-form-wrap ${register ? 'auth-form-wrap--register' : ''}`}>
+          <header className="auth-heading">
             <h1>{register ? 'Tạo tài khoản mới' : 'Chào mừng trở lại!'}</h1>
             <p>
               {register
-                ? 'Bắt đầu trò chuyện với mọi người trong mạng của bạn.'
-                : 'Đăng nhập để kết nối và trò chuyện cùng các phòng chat realtime.'}
+                ? 'Bắt đầu trò chuyện bảo mật với mọi người trên PulseChat.'
+                : 'Đăng nhập để kết nối và trò chuyện realtime cùng phòng của bạn.'}
             </p>
-          </div>
+          </header>
 
-          <div className="auth-fields">
-            <label className="field">
+          <form onSubmit={submit} className="auth-form" noValidate>
+            <label className="field field--auth">
               <span>Tên tài khoản</span>
               <input
                 name="username"
-                placeholder={register ? 'Tạo tên tài khoản (3–40 ký tự)' : 'Nhập tên tài khoản'}
                 value={values.username}
                 onChange={change}
-                required
+                placeholder={register ? 'Tạo tên tài khoản (3–40 ký tự)' : 'Nhập tên tài khoản'}
                 maxLength={register ? 40 : 150}
                 autoComplete="username"
+                required
               />
             </label>
 
             {register && (
-              <label className="field">
+              <label className="field field--auth">
                 <span>Email</span>
                 <input
                   name="email"
                   type="email"
-                  placeholder="Ví dụ: nguyenan@example.com"
                   value={values.email}
                   onChange={change}
-                  required
+                  placeholder="Ví dụ: nguyenan@example.com"
                   maxLength={254}
                   autoComplete="email"
+                  required
                 />
               </label>
             )}
 
-            <label className="field">
+            <label className="field field--auth">
               <span>Mật khẩu</span>
-              <input
-                name="password"
-                type="password"
-                placeholder={register ? 'Tạo mật khẩu (tối thiểu 8 ký tự)' : 'Nhập mật khẩu'}
-                value={values.password}
-                onChange={change}
-                required
-                maxLength={1024}
-                autoComplete={register ? 'new-password' : 'current-password'}
-              />
+              <div className="password-wrap">
+                <input
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  value={values.password}
+                  onChange={change}
+                  placeholder={register ? 'Tạo mật khẩu (tối thiểu 8 ký tự)' : 'Nhập mật khẩu'}
+                  maxLength={1024}
+                  autoComplete={register ? 'new-password' : 'current-password'}
+                  required
+                />
+                <button
+                  type="button"
+                  className="password-toggle"
+                  onClick={() => setShowPassword(value => !value)}
+                  aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                >
+                  <Icon name={showPassword ? 'eye-off' : 'eye'} size={18} />
+                </button>
+              </div>
             </label>
 
             {register && (
               <>
-                <label className="field">
+                <label className="field field--auth">
                   <span>Xác nhận mật khẩu</span>
                   <input
                     name="confirmPassword"
-                    type="password"
-                    placeholder="Nhập lại mật khẩu"
+                    type={showPassword ? 'text' : 'password'}
                     value={values.confirmPassword}
                     onChange={change}
-                    required
+                    placeholder="Nhập lại mật khẩu"
                     maxLength={1024}
                     autoComplete="new-password"
+                    required
                   />
                 </label>
-                <small className="field-hint">
-                  Username 3–40 ký tự không dấu, số, _ hoặc -. Mật khẩu tối thiểu 8 ký tự, không phổ biến hay chỉ gồm số.
+                <small style={{ color: 'var(--pc-muted)', fontSize: 11, marginTop: -8 }}>
+                  Username 3–40 ký tự chữ không dấu, số, _ hoặc -. Mật khẩu tối thiểu 8 ký tự, không phổ biến hay chỉ gồm số.
                 </small>
               </>
             )}
-          </div>
 
-          {error && <p className="alert-error" role="alert">{error}</p>}
-          {!register && retryAfter > 0 && (
-            <p className="alert-info" role="status">Bạn có thể thử lại sau {retryAfter} giây.</p>
-          )}
+            {!register && (
+              <div className="auth-forgot-row">
+                <button
+                  type="button"
+                  onClick={() => setNotice('Liên hệ quản trị viên để đặt lại mật khẩu tài khoản.')}
+                >
+                  Quên mật khẩu?
+                </button>
+              </div>
+            )}
 
-          <button className="btn-primary full" disabled={busy || missing || (!register && retryAfter > 0)}>
-            {busy ? 'Đang xử lý...' : register ? 'Tạo tài khoản' : 'Đăng nhập'}
-          </button>
+            {error && <p className="form-message form-message--error" role="alert">{error}</p>}
+            {notice && <p className="form-message" role="status">{notice}</p>}
+            {!register && retryAfter > 0 && (
+              <p className="form-message" role="status">Bạn có thể thử lại sau {retryAfter} giây.</p>
+            )}
+
+            <button
+              className="button button--primary auth-submit"
+              type="submit"
+              disabled={busy || missing || (!register && retryAfter > 0)}
+            >
+              {busy ? 'Đang xử lý...' : register ? 'Tạo tài khoản' : 'Đăng nhập'}
+            </button>
+          </form>
 
           <div className="auth-switch">
             <span>{register ? 'Đã có tài khoản?' : 'Chưa có tài khoản?'}</span>
             <button
               type="button"
-              className="btn-link"
               disabled={busy}
               onClick={() => {
                 setRegister(!register)
                 setError('')
+                setNotice('')
                 setValues(current => ({ ...current, password: '', confirmPassword: '' }))
               }}
             >
@@ -244,17 +259,14 @@ export default function AuthForm({ onLogin, initialMode = 'login', adminPortal =
             </button>
           </div>
 
-          <div className="network-badge-card">
-            <span className="status-dot brand" />
-            <span>Ứng dụng hoạt động bảo mật • Mã hóa tin nhắn AES-256-GCM</span>
-            {onTogglePortal && (
-              <button type="button" className="btn-link compact" onClick={onTogglePortal}>
-                Admin Console →
-              </button>
-            )}
-          </div>
-        </form>
+          <p className="auth-footnote">
+            <i />
+            {register
+              ? 'Tài khoản được bảo vệ bằng PBKDF2-SHA256 & mã hóa tin nhắn AES-256-GCM.'
+              : 'Ứng dụng nhắn tin realtime bảo mật với WebSocket & AES-256-GCM'}
+          </p>
+        </div>
       </section>
-    </div>
+    </main>
   )
 }

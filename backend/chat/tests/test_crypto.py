@@ -367,3 +367,26 @@ class CryptoAndOptimizationTests(TransactionTestCase):
 
         denied = client.get('/api/health/', HTTP_ORIGIN='https://evil.example')
         self.assertNotIn('Access-Control-Allow-Origin', denied)
+
+    def test_admin_console_requires_staff_role(self):
+        User = get_user_model()
+        staff = User.objects.create_user('adminuser', password='Admin-Secure-783!', is_staff=True)
+        session = self.client_owner.get('/api/auth/session/').json()
+        self.assertFalse(session['user']['is_admin'])
+
+        anon = Client()
+        blocked = anon.post(
+            '/api/auth/login/',
+            {'username': 'owner', 'password': 'Owner-Secure-783!', 'scope': 'admin'},
+            content_type='application/json',
+        )
+        self.assertEqual(blocked.status_code, 403)
+        self.assertIsNone(anon.get('/api/auth/session/').json()['user'])
+
+        allowed = anon.post(
+            '/api/auth/login/',
+            {'username': staff.username, 'password': 'Admin-Secure-783!', 'scope': 'admin'},
+            content_type='application/json',
+        )
+        self.assertEqual(allowed.status_code, 200)
+        self.assertTrue(allowed.json()['user']['is_admin'])

@@ -3,10 +3,13 @@ import { api, wsUrl } from './api'
 import AdminConsole from './AdminConsole'
 import AuthForm from './AuthForm'
 import { createChatConnection, mergeMessages } from './chatConnection'
-import SettingsView, { loadPrefs } from './SettingsView'
-import './App.css'
+import { Avatar } from './components/Avatar'
+import { Brand } from './components/Brand'
+import { AvatarPickerDialog, ProfileDialog, ResetDialog } from './components/Dialogs'
+import { Icon } from './components/Icon'
+import SettingsView, { DEFAULT_PREFS, loadPrefs, savePrefs } from './SettingsView'
 
-const AVATAR_PALETTE = ['#8178f2', '#635bdb', '#29b87d', '#ffb840', '#4a40c1']
+const AVATAR_COLORS = ['violet', 'blue', 'teal', 'orange']
 
 function initials(name) {
   const parts = String(name || '?').trim().split(/[\s._-]+/).filter(Boolean)
@@ -17,7 +20,7 @@ function initials(name) {
 function avatarColor(seed) {
   let hash = 0
   for (const ch of String(seed || '')) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
-  return AVATAR_PALETTE[hash % AVATAR_PALETTE.length]
+  return AVATAR_COLORS[hash % AVATAR_COLORS.length]
 }
 
 function formatTime(iso) {
@@ -33,7 +36,11 @@ function formatDayLabel(iso) {
   return d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
-function ChatRoom({ room, user, compact, onBack, onUpdated, connectionRef, onExpired }) {
+function isAdminHash() {
+  return window.location.hash === '#/admin'
+}
+
+function ChatPanel({ room, user, detailsOpen, onToggleDetails, onBack, onUpdated, connectionRef, onExpired }) {
   const [messages, setMessages] = useState([])
   const [content, setContent] = useState('')
   const [sending, setSending] = useState(false)
@@ -44,7 +51,6 @@ function ChatRoom({ room, user, compact, onBack, onUpdated, connectionRef, onExp
   const [adding, setAdding] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [hasOlder, setHasOlder] = useState(false)
-  const [showDetails, setShowDetails] = useState(true)
   const [chatSearch, setChatSearch] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
   const socket = useRef(null)
@@ -80,21 +86,12 @@ function ChatRoom({ room, user, compact, onBack, onUpdated, connectionRef, onExp
   }, [room.id, connectionRef, onExpired])
 
   useEffect(() => {
-    if (shouldScroll.current) {
-      bottom.current?.scrollIntoView({ behavior: 'smooth' })
-    }
+    if (shouldScroll.current) bottom.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
 
   function send(event) {
-    event.preventDefault()
+    event?.preventDefault()
     socket.current?.send(content)
-  }
-
-  function handleKeyDown(event) {
-    if (event.key === 'Enter' && !event.shiftKey) {
-      event.preventDefault()
-      socket.current?.send(content)
-    }
   }
 
   async function loadOlder() {
@@ -102,8 +99,7 @@ function ChatRoom({ room, user, compact, onBack, onUpdated, connectionRef, onExp
     setLoadingOlder(true)
     shouldScroll.current = false
     try {
-      const oldestId = messages[0].id
-      const older = await api(`/rooms/${room.id}/messages/?before_id=${oldestId}&limit=50`)
+      const older = await api(`/rooms/${room.id}/messages/?before_id=${messages[0].id}&limit=50`)
       setHasOlder(older.length >= 50)
       if (older.length) setMessages(current => mergeMessages(older, current))
     } catch (e) {
@@ -136,34 +132,26 @@ function ChatRoom({ room, user, compact, onBack, onUpdated, connectionRef, onExp
     }
   }
 
-  const query = chatSearch.trim().toLowerCase()
+  const q = chatSearch.trim().toLowerCase()
   const visibleMessages = useMemo(
-    () => (query ? messages.filter(m => m.content.toLowerCase().includes(query) || m.username.toLowerCase().includes(query)) : messages),
-    [messages, query],
+    () => (q ? messages.filter(m => m.content.toLowerCase().includes(q) || m.username.toLowerCase().includes(q)) : messages),
+    [messages, q],
   )
-
   const connected = status === 'Đã kết nối'
 
   return (
-    <div className="chat-workspace">
-      <section className="chat-canvas">
+    <>
+      <section className="chat-panel">
         <header className="chat-header">
-          <div className="chat-header-left">
-            <div className="room-avatar" style={{ background: avatarColor(room.id) }}>
-              {initials(room.name)}
-            </div>
-            <div>
-              <div className="chat-title">{room.name}</div>
-              <div className="chat-status-row" role="status">
-                <span className={`status-dot ${connected ? 'online' : 'amber'}`} />
-                <span className={connected ? 'text-online' : 'muted-sm'}>
-                  {room.members.length} thành viên • {status}
-                </span>
-              </div>
-            </div>
+          <Avatar initials={initials(room.name)} color={avatarColor(room.id)} size="md" online={connected} />
+          <div className="chat-header__identity">
+            <strong>{room.name}</strong>
+            <span className={connected ? '' : 'is-offline'} role="status">
+              <i className={connected ? '' : 'dot--warn'} />
+              {room.members.length} thành viên • {status}
+            </span>
           </div>
-
-          <div className="chat-header-actions">
+          <div className="chat-header__actions">
             {searchOpen && (
               <input
                 className="chat-search-input"
@@ -174,23 +162,23 @@ function ChatRoom({ room, user, compact, onBack, onUpdated, connectionRef, onExp
             )}
             <button
               type="button"
-              className="icon-btn"
+              className={`icon-button ${searchOpen ? 'is-active' : ''}`}
               title="Tìm trong hội thoại"
               onClick={() => { setSearchOpen(v => !v); setChatSearch('') }}
             >
-              ⌕
+              <Icon name="search" size={18} />
             </button>
             <button
               type="button"
-              className={showDetails ? 'icon-btn active' : 'icon-btn'}
+              className={`icon-button ${detailsOpen ? 'is-active' : ''}`}
               title="Thông tin phòng"
-              onClick={() => setShowDetails(v => !v)}
+              onClick={onToggleDetails}
             >
-              •••
+              <Icon name="more" size={18} />
             </button>
             <button
               type="button"
-              className="btn-outline sm"
+              className="button button--outline button--sm"
               onClick={() => { socket.current?.close(); onBack() }}
             >
               Rời phòng
@@ -198,44 +186,37 @@ function ChatRoom({ room, user, compact, onBack, onUpdated, connectionRef, onExp
           </div>
         </header>
 
-        <div className={compact ? 'messages-scroll compact' : 'messages-scroll'} role="log" aria-label="Tin nhắn">
-          {hasOlder && !query && (
-            <div className="load-older-wrap">
-              <button type="button" className="btn-outline sm" disabled={loadingOlder} onClick={loadOlder}>
+        <div className="message-area" role="log" aria-label="Tin nhắn">
+          {hasOlder && !q && (
+            <div className="load-older-row">
+              <button type="button" className="button button--outline button--sm" disabled={loadingOlder} onClick={loadOlder}>
                 {loadingOlder ? 'Đang tải...' : 'Tải tin nhắn cũ hơn'}
               </button>
             </div>
           )}
 
           {visibleMessages.length === 0 && (
-            <div className="empty-messages">
-              <div className="empty-glyph">✦</div>
-              <p>{query ? 'Không có tin nhắn khớp từ khóa.' : 'Chưa có tin nhắn. Hãy gửi lời chào đầu tiên!'}</p>
-            </div>
+            <p className="empty-state" style={{ margin: 'auto' }}>
+              {q ? 'Không có tin nhắn khớp từ khóa.' : 'Chưa có tin nhắn. Hãy gửi lời chào đầu tiên!'}
+            </p>
           )}
 
-          {visibleMessages.map((message, idx) => {
-            const own = message.is_own ?? message.username === user.username
-            const day = formatDayLabel(message.created_at)
+          {visibleMessages.map((entry, idx) => {
+            const mine = entry.is_own ?? entry.username === user.username
+            const day = formatDayLabel(entry.created_at)
             const prevDay = idx > 0 ? formatDayLabel(visibleMessages[idx - 1].created_at) : null
             return (
-              <div key={message.id} className="message-group">
-                {day && day !== prevDay && (
-                  <div className="date-pill"><span>{day}</span></div>
-                )}
-                <article className={own ? 'bubble-row own' : 'bubble-row'}>
-                  {!own && (
-                    <div className="avatar-circle xs" style={{ background: avatarColor(message.username) }}>
-                      {initials(message.username)}
-                    </div>
-                  )}
-                  <div className={own ? 'bubble own' : 'bubble'}>
-                    {!own && <div className="bubble-sender">{message.username}</div>}
-                    <p>{message.content}</p>
-                    <div className="bubble-meta">
-                      <time dateTime={message.created_at}>{formatTime(message.created_at)}</time>
-                      {own && <span className="checks">✓✓</span>}
-                    </div>
+              <div key={entry.id}>
+                {day && day !== prevDay && <div className="date-divider"><span>{day}</span></div>}
+                <article className={`message-row ${mine ? 'message-row--mine' : ''}`}>
+                  {!mine && <Avatar initials={initials(entry.username)} color={avatarColor(entry.username)} size="xs" />}
+                  <div className={`message-content ${mine ? 'message-content--mine' : ''}`}>
+                    {!mine && <div className="message-sender">{entry.username}</div>}
+                    <p>{entry.content}</p>
+                    <small className="message-time">
+                      <time dateTime={entry.created_at}>{formatTime(entry.created_at)}</time>
+                      {mine && <span className="read-check">✓✓</span>}
+                    </small>
                   </div>
                 </article>
               </div>
@@ -244,10 +225,10 @@ function ChatRoom({ room, user, compact, onBack, onUpdated, connectionRef, onExp
           <div ref={bottom} />
         </div>
 
-        {error && <p className="alert-error composer-alert" role="alert">{error}</p>}
+        {error && <p className="alert-banner alert-banner--error composer-alert" role="alert">{error}</p>}
 
-        <form className="composer-wrap" onSubmit={send}>
-          <div className="composer-box">
+        <footer className="message-composer-wrap">
+          <form className="message-composer" onSubmit={send}>
             <textarea
               rows={1}
               aria-label="Nội dung tin nhắn"
@@ -256,111 +237,122 @@ function ChatRoom({ room, user, compact, onBack, onUpdated, connectionRef, onExp
               readOnly={sending}
               value={content}
               onChange={e => setContent(e.target.value)}
-              onKeyDown={handleKeyDown}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault()
+                  send()
+                }
+              }}
             />
             <button
-              className="send-btn"
-              title="Gửi tin nhắn"
-              disabled={!connected || sending || !content.trim()}
+              type="button"
+              className="icon-button composer-emoji"
+              onClick={() => setContent(v => `${v}${v ? ' ' : ''}😊`)}
+              title="Chèn biểu tượng cảm xúc"
             >
-              {sending ? '…' : '➤'}
+              <Icon name="smile" size={20} />
             </button>
-          </div>
-          <div className="composer-hint">
+            <button
+              type="submit"
+              className="send-button"
+              disabled={!connected || sending || !content.trim()}
+              title="Gửi tin nhắn"
+            >
+              <Icon name="send" size={19} />
+            </button>
+          </form>
+          <p className="composer-hint">
             <span>Enter để gửi • Shift + Enter để xuống dòng</span>
             <span>Mã hóa AES-256-GCM</span>
-          </div>
-        </form>
+          </p>
+        </footer>
       </section>
 
-      {showDetails && (
+      {detailsOpen && (
         <aside className="details-panel">
-          <div className="details-head">
-            <h3>Thông tin phòng</h3>
-            <p>Truy cập nhanh và kết nối</p>
-          </div>
+          <h2>Thông tin phòng</h2>
+          <p className="details-subtitle">Truy cập nhanh và kết nối</p>
 
           <div className="details-profile-card">
-            <div className="room-avatar lg" style={{ background: avatarColor(room.id) }}>
-              {initials(room.name)}
-            </div>
+            <Avatar initials={initials(room.name)} color={avatarColor(room.id)} size="xl" />
             <strong>{room.name}</strong>
-            <span className="muted-sm">{room.members.length} thành viên • AES-256-GCM</span>
-            <div className="details-online-row">
-              <span className={`status-dot ${connected ? 'online' : 'amber'}`} />
-              <span className={connected ? 'text-online' : 'muted-sm'}>
-                {connected ? 'Sẵn sàng' : status}
-              </span>
-            </div>
+            <small>{room.members.length} thành viên • AES-256-GCM</small>
+            <span><i className={connected ? '' : 'dot--warn'} />{connected ? 'Sẵn sàng' : status}</span>
           </div>
 
           <div className="details-section">
-            <div className="details-section-label">KẾT NỐI</div>
-            <div className="connection-card">
-              <div className="conn-top">
-                <span className={`status-dot ${connected ? 'online' : 'amber'}`} />
-                <strong>Kết nối nội bộ an toàn</strong>
+            <h3>KẾT NỐI</h3>
+            <p className="detail-status"><i className={connected ? '' : 'dot--warn'} />Kết nối nội bộ an toàn</p>
+            <p className="detail-muted">{location.protocol === 'https:' ? 'WSS • TLS' : 'WS • RFC 6455'}</p>
+            <p className="latency-row">Mã hóa lưu trữ <strong>AES-256-GCM</strong></p>
+          </div>
+
+          <div className="details-section">
+            <h3>THÀNH VIÊN ({room.members.length})</h3>
+            {room.members.map(member => (
+              <div className="member-row" key={member}>
+                <Avatar initials={initials(member)} color="soft" size="sm" />
+                <span>
+                  <strong>{member === user.username ? `${member} (Bạn)` : member}</strong>
+                  <small>{member === room.owner ? 'Chủ phòng' : 'Thành viên'}</small>
+                </span>
               </div>
-              <div className="conn-row"><span>Giao thức</span><span>{location.protocol === 'https:' ? 'WSS • TLS' : 'WS • RFC 6455'}</span></div>
-              <div className="conn-row"><span>Mã hóa DB</span><span className="text-online">AES-256-GCM</span></div>
-            </div>
-          </div>
-
-          <div className="details-section">
-            <div className="details-section-label">THÀNH VIÊN ({room.members.length})</div>
-            <div className="member-cards">
-              {room.members.map(member => (
-                <div key={member} className="member-card">
-                  <div className="avatar-circle sm tint">{initials(member)}</div>
-                  <div>
-                    <strong>{member === user.username ? `${member} (Bạn)` : member}</strong>
-                    <span>{member === room.owner ? 'Chủ phòng' : 'Thành viên'}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
+            ))}
 
             {room.owner === user.username ? (
-              <form className="add-member-form" onSubmit={addMember}>
-                <label className="field">
-                  <span>Thêm bằng username</span>
-                  <input
-                    name="username"
-                    aria-label="Username cần thêm"
-                    placeholder="Nhập username đã đăng ký"
-                    required
-                    maxLength={150}
-                  />
-                </label>
-                <button className="btn-primary full sm" disabled={adding}>
+              <form className="add-member-box" onSubmit={addMember}>
+                <input name="username" aria-label="Username cần thêm" placeholder="Thêm bằng username..." required maxLength={150} />
+                <button className="button button--primary button--sm button--full" disabled={adding}>
                   {adding ? 'Đang thêm...' : '+ Thêm thành viên'}
                 </button>
               </form>
             ) : (
-              <p className="muted-xs">Chủ phòng: <strong>{room.owner}</strong>. Chỉ chủ phòng được thêm thành viên.</p>
+              <p className="detail-muted" style={{ marginTop: 10 }}>
+                Chủ phòng: <strong>{room.owner}</strong>. Chỉ chủ phòng được thêm thành viên.
+              </p>
             )}
-            {memberError && <p className="alert-error sm" role="alert">{memberError}</p>}
-            {notice && <p className="alert-success sm" role="status">{notice}</p>}
+            {memberError && <p className="alert-banner alert-banner--error" style={{ marginTop: 8 }} role="alert">{memberError}</p>}
+            {notice && <p className="alert-banner alert-banner--success" style={{ marginTop: 8 }} role="status">{notice}</p>}
           </div>
         </aside>
       )}
-    </div>
+    </>
   )
 }
 
-function PulseWorkspace({ user, onLogout, initialAdmin = false }) {
+function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
   const [rooms, setRooms] = useState([])
   const [selected, setSelected] = useState(null)
-  const [view, setView] = useState(initialAdmin ? 'admin' : 'messages')
+  const [view, setView] = useState(openAdminInitially && user.is_admin ? 'admin' : 'chat')
   const [filter, setFilter] = useState('all')
-  const [search, setSearch] = useState('')
+  const [query, setQuery] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
+  const [detailsOpen, setDetailsOpen] = useState(true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [prefs, setPrefs] = useState(() => loadPrefs(user.username))
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [avatarOpen, setAvatarOpen] = useState(false)
+  const [resetOpen, setResetOpen] = useState(false)
   const revision = useRef(0)
   const connectionRef = useRef(null)
+
+  useEffect(() => {
+    const syncHash = () => {
+      if (isAdminHash()) {
+        if (user.is_admin) {
+          setView('admin')
+        } else {
+          window.history.replaceState(null, '', window.location.pathname)
+          setView('chat')
+        }
+      }
+    }
+    syncHash()
+    window.addEventListener('hashchange', syncHash)
+    return () => window.removeEventListener('hashchange', syncHash)
+  }, [user.is_admin])
 
   useEffect(() => {
     let active = true
@@ -382,6 +374,14 @@ function PulseWorkspace({ user, onLogout, initialAdmin = false }) {
     return () => { active = false; controller.abort(); clearInterval(interval) }
   }, [])
 
+  const updatePref = useCallback((key, value) => {
+    setPrefs(current => {
+      const next = { ...current, [key]: value }
+      savePrefs(user.username, next)
+      return next
+    })
+  }, [user.username])
+
   const createRoomByName = useCallback(async name => {
     const room = await api('/rooms/', { method: 'POST', body: JSON.stringify({ name }) })
     revision.current++
@@ -399,7 +399,7 @@ function PulseWorkspace({ user, onLogout, initialAdmin = false }) {
     return updated
   }, [])
 
-  async function create(event) {
+  async function handleCreate(event) {
     event.preventDefault()
     const form = event.currentTarget
     const name = new FormData(form).get('name').trim()
@@ -425,6 +425,7 @@ function PulseWorkspace({ user, onLogout, initialAdmin = false }) {
     setBusy(true)
     try {
       await api('/auth/logout/', { method: 'POST' })
+      window.history.replaceState(null, '', window.location.pathname)
       onLogout()
     } catch (e) {
       setError(e.message)
@@ -432,28 +433,48 @@ function PulseWorkspace({ user, onLogout, initialAdmin = false }) {
     }
   }
 
-  const room = rooms.find(item => item.id === selected)
-  const shownName = prefs.displayName || user.username
+  const openAdmin = () => {
+    if (!user.is_admin) return
+    window.location.hash = '#/admin'
+    setView('admin')
+  }
+
+  const backToChat = () => {
+    if (isAdminHash()) window.history.replaceState(null, '', window.location.pathname)
+    setView('chat')
+  }
+
+  const profile = useMemo(() => {
+    const displayName = (prefs.displayName || user.username).trim() || user.username
+    return {
+      username: user.username,
+      displayName,
+      initials: initials(displayName),
+      avatarUrl: prefs.avatarUrl || '',
+    }
+  }, [prefs.displayName, prefs.avatarUrl, user.username])
 
   const filteredRooms = useMemo(() => {
-    const q = search.trim().toLowerCase()
+    const q = query.trim().toLowerCase()
     return rooms.filter(item => {
       if (filter === 'owned' && item.owner !== user.username) return false
       if (filter === 'joined' && item.owner === user.username) return false
       if (!q) return true
       return item.name.toLowerCase().includes(q) || item.members.some(m => m.toLowerCase().includes(q))
     })
-  }, [rooms, filter, search, user.username])
+  }, [rooms, filter, query, user.username])
 
-  if (view === 'admin') {
+  const activeRoom = rooms.find(item => item.id === selected)
+
+  if (view === 'admin' && user.is_admin) {
     return (
       <AdminConsole
         user={user}
         rooms={rooms}
         onCreateRoom={createRoomByName}
         onAddMember={addMemberToRoom}
-        onOpenRoom={roomId => { setSelected(roomId); setView('messages') }}
-        onBackToChat={() => setView('messages')}
+        onOpenRoom={roomId => { setSelected(roomId); backToChat() }}
+        onBackToChat={backToChat}
         onLogout={logout}
         initials={initials}
       />
@@ -461,188 +482,166 @@ function PulseWorkspace({ user, onLogout, initialAdmin = false }) {
   }
 
   return (
-    <div className="pulse-shell">
-      <header className="pulse-topbar">
-        <div className="brand-row compact">
-          <div className="brand-mark">✦</div>
-          <div>
-            <div className="brand-title sm">PulseChat</div>
-            <div className="brand-sub">ỨNG DỤNG CHAT • REALTIME</div>
-          </div>
-        </div>
+    <div className="pulsechat-app">
+      {view === 'settings' ? (
+        <SettingsView
+          user={user}
+          profile={profile}
+          preferences={prefs}
+          onPreferenceChange={updatePref}
+          onEditProfile={() => setProfileOpen(true)}
+          onReset={() => setResetOpen(true)}
+          onBackToChats={backToChat}
+          onOpenAdmin={openAdmin}
+          onLogout={logout}
+          busy={busy}
+        />
+      ) : (
+        <main className="messenger-screen">
+          <header className="app-topbar">
+            <Brand />
+            <div className="app-topbar__right">
+              <span className="connection-status"><i />Đã kết nối mạng nội bộ</span>
+              <button type="button" className="topbar-profile-btn" onClick={() => setProfileOpen(true)} title="Hồ sơ cá nhân">
+                <Avatar initials={profile.initials} imageUrl={profile.avatarUrl} size="sm" />
+                <span>{profile.displayName}</span>
+              </button>
+              <button type="button" className="icon-button" disabled={busy} onClick={logout} title="Đăng xuất" aria-label="Đăng xuất">
+                <Icon name="log-out" size={19} />
+              </button>
+            </div>
+          </header>
 
-        <div className="topbar-right">
-          <div className="net-status">
-            <span className="status-dot online" />
-            <span>Đã kết nối mạng nội bộ</span>
-          </div>
-          <button type="button" className="btn-outline sm" onClick={() => setView('admin')}>
-            Admin Console
-          </button>
-          <div className="topbar-user" title={`Tài khoản: ${user.username}`}>
-            <div className="avatar-circle sm brand">{initials(shownName)}</div>
-            <span>{shownName}</span>
-          </div>
-          <button type="button" className="btn-outline sm" disabled={busy} onClick={logout}>
-            Đăng xuất
-          </button>
-        </div>
-      </header>
-
-      <div className="pulse-body">
-        <nav className="icon-rail" aria-label="Điều hướng chính">
-          <div className="rail-top">
-            <button
-              type="button"
-              className={view === 'messages' ? 'rail-btn active' : 'rail-btn'}
-              title="Tin nhắn & Phòng chat"
-              onClick={() => setView('messages')}
-            >
-              ✉
-            </button>
-            <button
-              type="button"
-              className={view === 'settings' ? 'rail-btn active' : 'rail-btn'}
-              title="Cài đặt ứng dụng"
-              onClick={() => setView('settings')}
-            >
-              ⚙
-            </button>
-            <button
-              type="button"
-              className="rail-btn"
-              title="AdminSF Console"
-              onClick={() => setView('admin')}
-            >
-              ◫
-            </button>
-          </div>
-          <button
-            type="button"
-            className="rail-avatar"
-            title={`${shownName} (${user.username})`}
-            onClick={() => setView('settings')}
+          <div
+            className={`messenger-body ${!detailsOpen || !activeRoom ? 'messenger-body--no-details' : ''} ${activeRoom ? 'messenger-body--has-room' : 'messenger-body--no-room'}`}
           >
-            {initials(shownName)}
-          </button>
-        </nav>
+            <nav className="app-rail" aria-label="Điều hướng chính">
+              <div className="app-rail__main">
+                <button type="button" className={filter === 'all' ? 'is-active' : ''} onClick={() => setFilter('all')} title="Tất cả tin nhắn">
+                  <Icon name="mail" size={21} />
+                </button>
+                <button type="button" className={filter === 'owned' ? 'is-active' : ''} onClick={() => setFilter('owned')} title="Phòng của tôi">
+                  <Icon name="contact" size={21} />
+                </button>
+                <button type="button" className={filter === 'joined' ? 'is-active' : ''} onClick={() => setFilter('joined')} title="Phòng tham gia">
+                  <Icon name="users" size={21} />
+                </button>
+              </div>
+              <div className="app-rail__bottom">
+                {user.is_admin && (
+                  <button type="button" onClick={openAdmin} title="AdminSF Console">
+                    <Icon name="shield" size={21} />
+                  </button>
+                )}
+                <button type="button" onClick={() => setView('settings')} title="Cài đặt">
+                  <Icon name="settings" size={21} />
+                </button>
+                <button type="button" className="rail-profile" onClick={() => setProfileOpen(true)} title="Hồ sơ cá nhân">
+                  <Avatar initials={profile.initials} imageUrl={profile.avatarUrl} size="sm" />
+                </button>
+              </div>
+            </nav>
 
-        {view === 'settings' ? (
-          <SettingsView user={user} prefs={prefs} onChangePrefs={setPrefs} initials={initials} />
-        ) : (
-          <>
-            <aside className="chat-list-panel">
-              <div className="list-head">
+            <aside className="conversation-sidebar">
+              <div className="conversation-sidebar__heading">
                 <div>
-                  <h2>Tin nhắn</h2>
+                  <h1>Tin nhắn</h1>
                   <p>Phòng chat riêng tư & mã hóa</p>
                 </div>
                 <button
                   type="button"
-                  className="compose-plus"
+                  className="create-button"
                   title="Tạo phòng chat mới"
-                  onClick={() => setCreateOpen(v => !v)}
+                  onClick={() => setCreateOpen(open => !open)}
                 >
-                  {createOpen ? '×' : '+'}
+                  <Icon name={createOpen ? 'x' : 'plus'} size={22} />
                 </button>
               </div>
 
               {createOpen && (
-                <form className="quick-create" onSubmit={create}>
-                  <input
-                    name="name"
-                    placeholder="Tên phòng mới (VD: Nhóm đồ án)"
-                    required
-                    maxLength={80}
-                    autoFocus
-                  />
-                  <button className="btn-primary full sm" disabled={busy}>
+                <form className="quick-create-room" onSubmit={handleCreate}>
+                  <input name="name" placeholder="Tên phòng mới (VD: Nhóm đồ án)" required maxLength={80} autoFocus />
+                  <button className="button button--primary button--sm button--full" disabled={busy}>
                     {busy ? 'Đang tạo...' : 'Tạo phòng'}
                   </button>
                 </form>
               )}
 
-              <div className="search-box">
-                <span>⌕</span>
-                <input
-                  placeholder="Tìm phòng hoặc thành viên"
-                  value={search}
-                  onChange={e => setSearch(e.target.value)}
-                />
-              </div>
+              <label className="conversation-search">
+                <Icon name="search" size={17} />
+                <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Tìm phòng hoặc thành viên" />
+              </label>
 
-              <div className="filter-pills">
+              <div className="conversation-tabs" role="tablist" aria-label="Lọc phòng chat">
                 {[
-                  ['all', 'Tất cả'],
-                  ['owned', 'Của tôi'],
-                  ['joined', 'Tham gia'],
-                ].map(([key, label]) => (
+                  { id: 'all', label: 'Tất cả' },
+                  { id: 'owned', label: 'Của tôi' },
+                  { id: 'joined', label: 'Tham gia' },
+                ].map(tab => (
                   <button
-                    key={key}
+                    key={tab.id}
                     type="button"
-                    className={filter === key ? 'filter-pill active' : 'filter-pill'}
-                    onClick={() => setFilter(key)}
+                    role="tab"
+                    aria-selected={filter === tab.id}
+                    className={filter === tab.id ? 'is-active' : ''}
+                    onClick={() => setFilter(tab.id)}
                   >
-                    {label}
+                    {tab.label}
                   </button>
                 ))}
               </div>
 
-              {error && <p className="alert-error sm" role="alert">{error}</p>}
+              {error && <p className="alert-banner alert-banner--error" style={{ marginBottom: 8 }} role="alert">{error}</p>}
 
-              <div className="room-list-scroll">
+              <div className="conversation-list">
                 {!loaded ? (
-                  <p className="muted-sm padded-sm">Đang tải danh sách phòng...</p>
+                  <div className="sidebar-empty">Đang tải danh sách phòng...</div>
                 ) : filteredRooms.length === 0 ? (
-                  <p className="muted-sm padded-sm">
+                  <div className="sidebar-empty">
                     {rooms.length === 0
                       ? 'Chưa có phòng. Bấm + để tạo phòng hoặc nhờ chủ phòng thêm username của bạn.'
-                      : 'Không có phòng khớp bộ lọc.'}
-                  </p>
+                      : 'Không tìm thấy phòng phù hợp.'}
+                  </div>
                 ) : (
                   filteredRooms.map(item => (
                     <button
                       key={item.id}
                       type="button"
-                      className={item.id === selected ? 'convo-item active' : 'convo-item'}
+                      className={`conversation-item ${selected === item.id ? 'conversation-item--active' : ''}`}
                       onClick={() => { setSelected(item.id); setError('') }}
                     >
-                      <div className="room-avatar" style={{ background: avatarColor(item.id) }}>
-                        {initials(item.name)}
-                      </div>
-                      <div className="convo-meta">
-                        <div className="convo-top">
+                      <Avatar initials={initials(item.name)} color={avatarColor(item.id)} size="lg" />
+                      <span className="conversation-item__main">
+                        <span className="conversation-item__top">
                           <strong>{item.name}</strong>
-                          <span className="convo-count">{item.members.length}</span>
-                        </div>
-                        <div className="convo-sub">
+                        </span>
+                        <span className="conversation-item__preview">
                           {item.owner === user.username ? 'Bạn là chủ phòng' : `Chủ phòng: ${item.owner}`}
-                        </div>
-                      </div>
+                        </span>
+                      </span>
+                      <span className="unread-count">{item.members.length}</span>
                     </button>
                   ))
                 )}
               </div>
 
               <div className="discovery-card">
-                <div className="discovery-icon">⌁</div>
+                <span className="discovery-card__icon"><Icon name="sparkles" size={17} /></span>
                 <div>
                   <strong>Đồng bộ phòng tự động</strong>
-                  <p>Tự động cập nhật phòng mới mỗi 5 giây</p>
-                  <div className="discovery-status">
-                    <span className="status-dot online" />
-                    <span>Đang hoạt động</span>
-                  </div>
+                  <small>Tự động cập nhật phòng mới mỗi 5 giây</small>
+                  <em><i />Đang hoạt động</em>
                 </div>
               </div>
             </aside>
 
-            {room ? (
-              <ChatRoom
-                key={room.id}
-                room={room}
+            {activeRoom ? (
+              <ChatPanel
+                key={activeRoom.id}
+                room={activeRoom}
                 user={user}
-                compact={prefs.compactMode}
+                detailsOpen={detailsOpen}
+                onToggleDetails={() => setDetailsOpen(v => !v)}
                 connectionRef={connectionRef}
                 onExpired={onLogout}
                 onBack={() => setSelected(null)}
@@ -652,27 +651,57 @@ function PulseWorkspace({ user, onLogout, initialAdmin = false }) {
                 }}
               />
             ) : (
-              <section className="chat-empty-state">
-                <div className="empty-card">
-                  <div className="brand-mark xl">✦</div>
+              <section className="chat-empty-panel">
+                <div className="chat-empty-card">
+                  <span className="brand__mark" style={{ width: 54, height: 54, borderRadius: 16 }}>
+                    <Icon name="sparkles" size={26} />
+                  </span>
                   <h2>Chào mừng đến với PulseChat</h2>
                   <p>
-                    Chọn một phòng bên trái để bắt đầu trò chuyện realtime, hoặc tạo phòng mới và mời thành viên bằng username.
+                    Chọn một phòng bên trái để bắt đầu trò chuyện realtime, hoặc bấm nút dưới để tạo phòng mới và mời bạn bè bằng username.
                   </p>
-                  <div className="empty-actions">
-                    <button type="button" className="btn-primary" onClick={() => setCreateOpen(true)}>
-                      + Tạo phòng chat mới
-                    </button>
-                    <button type="button" className="btn-outline" onClick={() => setView('admin')}>
-                      Mở AdminSF Console
-                    </button>
-                  </div>
+                  <button type="button" className="button button--primary" onClick={() => setCreateOpen(true)}>
+                    <Icon name="plus" size={18} /> Tạo phòng chat mới
+                  </button>
                 </div>
               </section>
             )}
-          </>
-        )}
-      </div>
+          </div>
+        </main>
+      )}
+
+      {profileOpen && (
+        <ProfileDialog
+          profile={profile}
+          onClose={() => setProfileOpen(false)}
+          onSave={name => {
+            if (name.trim()) updatePref('displayName', name.trim())
+            setProfileOpen(false)
+          }}
+          onChooseAvatar={() => setAvatarOpen(true)}
+          onRemoveAvatar={() => updatePref('avatarUrl', '')}
+        />
+      )}
+
+      {avatarOpen && (
+        <AvatarPickerDialog
+          profile={profile}
+          onClose={() => setAvatarOpen(false)}
+          onSave={url => { updatePref('avatarUrl', url); setAvatarOpen(false) }}
+        />
+      )}
+
+      {resetOpen && (
+        <ResetDialog
+          onClose={() => setResetOpen(false)}
+          onConfirm={() => {
+            const fresh = { ...DEFAULT_PREFS, displayName: user.username }
+            savePrefs(user.username, fresh)
+            setPrefs(fresh)
+            setResetOpen(false)
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -681,12 +710,18 @@ export default function App() {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [adminPortal, setAdminPortal] = useState(false)
+  const [adminPortal, setAdminPortal] = useState(() => isAdminHash())
   const [openAdminAfterLogin, setOpenAdminAfterLogin] = useState(false)
 
   const clearUser = useCallback(() => {
     setUser(null)
     setOpenAdminAfterLogin(false)
+  }, [])
+
+  useEffect(() => {
+    const onHash = () => setAdminPortal(isAdminHash())
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
   }, [])
 
   useEffect(() => {
@@ -701,8 +736,10 @@ export default function App() {
   if (loading) {
     return (
       <div className="boot-screen">
-        <div className="brand-mark xl">✦</div>
-        <p>Đang tải phiên đăng nhập PulseChat...</p>
+        <span className="brand__mark" style={{ width: 52, height: 52, borderRadius: 15 }}>
+          <Icon name="sparkles" size={26} />
+        </span>
+        <p style={{ color: 'var(--pc-muted)', fontSize: 14 }}>Đang tải phiên đăng nhập PulseChat...</p>
       </div>
     )
   }
@@ -710,8 +747,10 @@ export default function App() {
   if (error) {
     return (
       <div className="boot-screen">
-        <div className="brand-mark xl">✦</div>
-        <p className="alert-error" role="alert">{error} Hãy tải lại trang.</p>
+        <span className="brand__mark" style={{ width: 52, height: 52, borderRadius: 15 }}>
+          <Icon name="sparkles" size={26} />
+        </span>
+        <p className="alert-banner alert-banner--error" role="alert">{error} Hãy tải lại trang.</p>
       </div>
     )
   }
@@ -720,9 +759,12 @@ export default function App() {
     return (
       <AuthForm
         adminPortal={adminPortal}
-        onTogglePortal={() => setAdminPortal(v => !v)}
+        onExitAdmin={() => {
+          window.history.replaceState(null, '', window.location.pathname)
+          setAdminPortal(false)
+        }}
         onLogin={(nextUser, _message, fromAdmin) => {
-          setOpenAdminAfterLogin(Boolean(fromAdmin))
+          setOpenAdminAfterLogin(Boolean(fromAdmin && nextUser?.is_admin))
           setUser(nextUser)
         }}
       />
@@ -733,7 +775,7 @@ export default function App() {
     <PulseWorkspace
       key={user.username}
       user={user}
-      initialAdmin={openAdminAfterLogin}
+      openAdminInitially={openAdminAfterLogin || (adminPortal && Boolean(user.is_admin))}
       onLogout={clearUser}
     />
   )

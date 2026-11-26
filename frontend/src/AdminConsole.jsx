@@ -1,38 +1,37 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from './api'
+import { Avatar } from './components/Avatar'
+import { Icon } from './components/Icon'
 
 const NAV_GROUPS = [
-  {
-    title: 'TỔNG QUAN',
-    items: [{ id: 'dashboard', icon: '◫', label: 'Dashboard' }],
-  },
+  { title: 'TỔNG QUAN', items: [{ id: 'dashboard', icon: 'sparkles', label: 'Dashboard' }] },
   {
     title: 'QUẢN LÝ',
     items: [
-      { id: 'rooms', icon: '💬', label: 'Quản lý phòng chat' },
-      { id: 'accounts', icon: '👤', label: 'Quản lý tài khoản' },
+      { id: 'rooms', icon: 'mail', label: 'Quản lý phòng chat' },
+      { id: 'accounts', icon: 'users', label: 'Quản lý tài khoản' },
     ],
   },
   {
     title: 'GIÁM SÁT',
     items: [
-      { id: 'channels', icon: '⇄', label: 'Giám sát kênh truyền' },
-      { id: 'realtime', icon: '◎', label: 'Giám sát kết nối realtime' },
+      { id: 'channels', icon: 'network', label: 'Giám sát kênh truyền' },
+      { id: 'realtime', icon: 'shield', label: 'Giám sát kết nối realtime' },
     ],
   },
   {
     title: 'HỆ THỐNG',
     items: [
-      { id: 'analytics', icon: '▤', label: 'Thống kê hệ thống' },
-      { id: 'network', icon: '⚙', label: 'Cấu hình mạng' },
+      { id: 'analytics', icon: 'info', label: 'Thống kê hệ thống' },
+      { id: 'network', icon: 'settings', label: 'Cấu hình mạng' },
     ],
   },
 ]
 
 const TITLES = {
   dashboard: ['Bảng điều khiển', 'Tổng quan vận hành hệ thống PulseChat Realtime & trạng thái dịch vụ.'],
-  rooms: ['Quản lý phòng chat', 'Theo dõi toàn bộ phòng chat bạn tham gia, tạo phòng mới và quản lý thành viên.'],
-  accounts: ['Quản lý tài khoản', 'Danh sách tài khoản xuất hiện trong các phòng chat hiện tại và phân quyền chủ phòng.'],
+  rooms: ['Quản lý phòng chat', 'Theo dõi toàn bộ phòng chat, tạo phòng mới và quản lý thành viên.'],
+  accounts: ['Quản lý tài khoản', 'Danh sách tài khoản xuất hiện trong các phòng chat hiện tại và phân quyền.'],
   channels: ['Giám sát kênh truyền WebSocket', 'Theo dõi giao thức WebSocket (RFC 6455), Channel Layer và mã hóa AES-256-GCM.'],
   realtime: ['Giám sát kết nối RealTime', 'Trạng thái phiên kết nối trực tiếp, đồng bộ phòng và độ trễ phản hồi backend.'],
   analytics: ['Thống kê & Phân tích hệ thống', 'Tổng hợp mật độ phòng chat, phân bố thành viên và hiệu suất phản hồi.'],
@@ -59,6 +58,7 @@ export default function AdminConsole({
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
+    if (!user?.is_admin) return
     let active = true
     async function ping() {
       const start = performance.now()
@@ -77,7 +77,7 @@ export default function AdminConsole({
     ping()
     const id = setInterval(ping, 10000)
     return () => { active = false; clearInterval(id) }
-  }, [])
+  }, [user?.is_admin])
 
   const accounts = useMemo(() => {
     const map = new Map()
@@ -89,15 +89,17 @@ export default function AdminConsole({
         map.set(username, entry)
       }
     }
-    if (!map.has(user.username)) {
+    if (user?.username && !map.has(user.username)) {
       map.set(user.username, { username: user.username, rooms: [], owned: 0 })
     }
     return [...map.values()].sort((a, b) => b.owned - a.owned || a.username.localeCompare(b.username))
-  }, [rooms, user.username])
+  }, [rooms, user?.username])
+
+  if (!user?.is_admin) return null
 
   const q = search.trim().toLowerCase()
   const filteredRooms = rooms.filter(r =>
-    !q || r.name.toLowerCase().includes(q) || r.owner.toLowerCase().includes(q) || r.id.toLowerCase().includes(q)
+    !q || r.name.toLowerCase().includes(q) || r.owner.toLowerCase().includes(q) || r.id.toLowerCase().includes(q),
   )
   const filteredAccounts = accounts.filter(a => !q || a.username.toLowerCase().includes(q))
 
@@ -146,7 +148,7 @@ export default function AdminConsole({
     <div className="admin-shell">
       <aside className="admin-sidebar">
         <div className="admin-brand">
-          <div className="brand-mark">✦</div>
+          <span className="brand__mark"><Icon name="shield" size={20} /></span>
           <div>
             <strong>LAN Chat / Admin</strong>
             <small>Enterprise Core / v2.4</small>
@@ -164,7 +166,7 @@ export default function AdminConsole({
                   className={section === item.id ? 'admin-nav-item active' : 'admin-nav-item'}
                   onClick={() => { setSection(item.id); setFeedback({ type: '', text: '' }) }}
                 >
-                  <span>{item.icon}</span>
+                  <Icon name={item.icon} size={17} />
                   <span>{item.label}</span>
                 </button>
               ))}
@@ -174,15 +176,15 @@ export default function AdminConsole({
 
         <div className="admin-sidebar-foot">
           <div className="admin-server-pill">
-            <span className={`status-dot ${health.status === 'online' ? 'online' : 'danger'}`} />
-            <span>
+            <span className="connection-status">
+              <i className={health.status === 'online' ? '' : 'dot--danger'} />
               Server: {health.status === 'online' ? `Online (${health.latencyMs}ms)` : health.status}
             </span>
           </div>
-          <button type="button" className="btn-outline full" onClick={onBackToChat}>
+          <button type="button" className="button button--outline button--sm button--full" onClick={onBackToChat}>
             ← Về PulseChat
           </button>
-          <button type="button" className="btn-ghost-danger full" onClick={onLogout}>
+          <button type="button" className="button button--danger button--sm button--full" onClick={onLogout}>
             Đăng xuất
           </button>
         </div>
@@ -197,7 +199,6 @@ export default function AdminConsole({
           </div>
           <div className="admin-topbar-right">
             <div className="admin-net-chip">
-              <span className={`status-dot ${health.status === 'online' ? 'online' : 'danger'}`} />
               <span>{location.host}</span>
               <span>•</span>
               <span>AES-256-GCM</span>
@@ -209,7 +210,7 @@ export default function AdminConsole({
               onChange={e => setSearch(e.target.value)}
             />
             <div className="admin-user-chip">
-              <div className="avatar-circle sm brand">{initials(user.username)}</div>
+              <Avatar initials={initials(user.username)} color="violet" size="sm" />
               <div>
                 <strong>{user.username}</strong>
                 <small>SysAdmin</small>
@@ -224,13 +225,13 @@ export default function AdminConsole({
               <h1>{pageTitle}</h1>
               <p>{pageDesc}</p>
             </div>
-            <button type="button" className="btn-primary" onClick={onBackToChat}>
+            <button type="button" className="button button--primary button--sm" onClick={onBackToChat}>
               Mở PulseChat
             </button>
           </div>
 
           {feedback.text && (
-            <p className={feedback.type === 'error' ? 'alert-error' : 'alert-success'} role="status">
+            <p className={`alert-banner ${feedback.type === 'error' ? 'alert-banner--error' : 'alert-banner--success'}`} role="status">
               {feedback.text}
             </p>
           )}
@@ -267,7 +268,7 @@ export default function AdminConsole({
                     <span className="pill-soft">Dữ liệu thực</span>
                   </div>
                   {rooms.length === 0 ? (
-                    <p className="muted">Chưa có phòng chat nào. Tạo phòng mới trong mục Quản lý phòng chat.</p>
+                    <p style={{ color: 'var(--pc-muted)', fontSize: 13 }}>Chưa có phòng chat nào.</p>
                   ) : (
                     <div className="bar-chart">
                       {rooms.slice(0, 6).map(room => {
@@ -276,9 +277,7 @@ export default function AdminConsole({
                         return (
                           <div key={room.id} className="bar-row">
                             <span className="bar-label">{room.name}</span>
-                            <div className="bar-track">
-                              <div className="bar-fill" style={{ width: `${pct}%` }} />
-                            </div>
+                            <div className="bar-track"><div className="bar-fill" style={{ width: `${pct}%` }} /></div>
                             <strong>{room.members.length}</strong>
                           </div>
                         )
@@ -313,7 +312,7 @@ export default function AdminConsole({
                   maxLength={80}
                   required
                 />
-                <button className="btn-primary" disabled={busy || !newRoomName.trim()}>
+                <button className="button button--primary button--sm" disabled={busy || !newRoomName.trim()}>
                   + Tạo phòng mới
                 </button>
               </form>
@@ -331,7 +330,7 @@ export default function AdminConsole({
                   </thead>
                   <tbody>
                     {filteredRooms.length === 0 ? (
-                      <tr><td colSpan={5} className="muted">Không tìm thấy phòng phù hợp.</td></tr>
+                      <tr><td colSpan={5} style={{ color: 'var(--pc-muted)' }}>Không tìm thấy phòng phù hợp.</td></tr>
                     ) : filteredRooms.map(room => (
                       <tr key={room.id}>
                         <td>
@@ -350,7 +349,7 @@ export default function AdminConsole({
                               />
                               <button
                                 type="button"
-                                className="btn-outline sm"
+                                className="button button--outline button--sm"
                                 disabled={busy || !(memberInputs[room.id] || '').trim()}
                                 onClick={() => handleAddMember(room.id)}
                               >
@@ -358,15 +357,11 @@ export default function AdminConsole({
                               </button>
                             </div>
                           ) : (
-                            <span className="muted-sm">Chỉ chủ phòng</span>
+                            <span style={{ color: 'var(--pc-muted)', fontSize: 12 }}>Chỉ chủ phòng</span>
                           )}
                         </td>
                         <td>
-                          <button
-                            type="button"
-                            className="btn-primary sm"
-                            onClick={() => onOpenRoom(room.id)}
-                          >
+                          <button type="button" className="button button--primary button--sm" onClick={() => onOpenRoom(room.id)}>
                             Vào phòng
                           </button>
                         </td>
@@ -379,15 +374,11 @@ export default function AdminConsole({
           )}
 
           {section === 'accounts' && (
-            <div className="admin-grid-2 accounts-split">
+            <div className="admin-grid-2">
               <section className="admin-card table-card">
                 <table className="admin-table">
                   <thead>
-                    <tr>
-                      <th>Tài khoản</th>
-                      <th>Vai trò</th>
-                      <th>Số phòng</th>
-                    </tr>
+                    <tr><th>Tài khoản</th><th>Vai trò</th><th>Số phòng</th></tr>
                   </thead>
                   <tbody>
                     {filteredAccounts.map(acc => (
@@ -398,13 +389,13 @@ export default function AdminConsole({
                       >
                         <td>
                           <div className="user-cell">
-                            <div className="avatar-circle sm tint">{initials(acc.username)}</div>
+                            <Avatar initials={initials(acc.username)} color="soft" size="sm" />
                             <strong>{acc.username}</strong>
                           </div>
                         </td>
                         <td>
                           <span className={acc.owned > 0 ? 'pill-soft' : 'pill-neutral'}>
-                            {acc.username === user.username ? 'Phiên hiện tại' : acc.owned > 0 ? 'Chủ phòng' : 'Thành viên'}
+                            {acc.username === user.username ? 'Admin (Hiện tại)' : acc.owned > 0 ? 'Chủ phòng' : 'Thành viên'}
                           </span>
                         </td>
                         <td>{acc.rooms.length}</td>
@@ -427,7 +418,7 @@ export default function AdminConsole({
                     <div><span>Cơ chế mật khẩu</span><strong>PBKDF2-SHA256 (Django Auth)</strong></div>
                   </div>
                 ) : (
-                  <p className="muted">Chọn một tài khoản để xem thông tin.</p>
+                  <p style={{ color: 'var(--pc-muted)' }}>Chọn một tài khoản để xem thông tin.</p>
                 )}
               </section>
             </div>
@@ -443,9 +434,7 @@ export default function AdminConsole({
                   </span>
                 </div>
                 <div className="kv-list">
-                  <div><span>Endpoint WebSocket</span><strong>{`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws/chat/<uuid>/`}</strong></div>
-                  <div><span>Endpoint REST API</span><strong>{`${location.origin}/api/`}</strong></div>
-                  <div><span>Độ trễ gần nhất</span><strong>{health.latencyMs ? `${health.latencyMs} ms` : 'Không đo được'}</strong></div>
+                  <div><span>Độ trễ /health</span><strong>{health.latencyMs ? `${health.latencyMs} ms` : 'Không đo được'}</strong></div>
                   <div><span>Số phòng đang theo dõi</span><strong>{rooms.length} phòng ({totalMemberships} lượt thành viên)</strong></div>
                   <div><span>Chu kỳ đồng bộ danh sách</span><strong>5 giây / lần</strong></div>
                 </div>
@@ -458,10 +447,8 @@ export default function AdminConsole({
                 </div>
                 <div className="kv-list">
                   <div><span>Mã hóa nội dung</span><strong>AES-256-GCM (enc:v1:, AAD=Room UUID)</strong></div>
-                  <div><span>Database Production</span><strong>PostgreSQL qua DATABASE_URL (SSL)</strong></div>
-                  <div><span>Channel Layer Production</span><strong>Redis qua REDIS_URL (channels-redis)</strong></div>
-                  <div><span>Bảo vệ CSRF & Origin</span><strong>AllowedHostsOriginValidator + CSRF Cookie</strong></div>
-                  <div><span>Giới hạn frame WebSocket</span><strong>16.000 bytes UTF-8 • 2.000 ký tự/tin</strong></div>
+                  <div><span>Database Production</span><strong>PostgreSQL / MySQL qua DATABASE_URL</strong></div>
+                  <div><span>Phân quyền Admin</span><strong>Chỉ tài khoản is_staff / is_superuser</strong></div>
                 </div>
               </section>
             </div>

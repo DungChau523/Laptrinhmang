@@ -11,8 +11,15 @@ from ..events import revoke_session
 
 
 def session_data(request):
-    return {'user': {'username': request.user.username} if request.user.is_authenticated else None,
-            'csrfToken': get_token(request)}
+    user = (
+        {
+            'username': request.user.username,
+            'is_admin': bool(request.user.is_staff or request.user.is_superuser),
+        }
+        if request.user.is_authenticated
+        else None
+    )
+    return {'user': user, 'csrfToken': get_token(request)}
 
 
 @require_GET
@@ -65,6 +72,8 @@ def sign_in(request):
         response = JsonResponse({'error': error.detail, 'retryAfter': error.retry_after}, status=429)
         response['Retry-After'] = str(error.retry_after)
         return response
+    if data.get('scope') == 'admin' and not (user.is_staff or user.is_superuser):
+        return JsonResponse({'error': 'Tài khoản này không có quyền quản trị viên.'}, status=403)
     login(request, user)
     return JsonResponse({**session_data(request), 'username': user.username})
 

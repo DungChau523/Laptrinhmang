@@ -1,13 +1,17 @@
 import { useState } from 'react'
+import { Avatar } from './components/Avatar'
+import { Brand } from './components/Brand'
+import { Icon } from './components/Icon'
+import { Toggle } from './components/Toggle'
 
-const DEFAULT_PREFS = {
+export const DEFAULT_PREFS = {
   displayName: '',
-  language: 'vi',
+  avatarUrl: '',
+  language: 'Tiếng Việt',
   autoStart: true,
-  desktopNotify: true,
-  soundNotify: true,
+  desktopNotifications: true,
+  notificationSound: true,
   messagePreview: true,
-  compactMode: false,
 }
 
 export function loadPrefs(username) {
@@ -19,294 +23,274 @@ export function loadPrefs(username) {
   }
 }
 
-function savePrefs(username, prefs) {
+export function savePrefs(username, prefs) {
   try {
     localStorage.setItem(`pulsechat_prefs_${username}`, JSON.stringify(prefs))
   } catch {
-    // Ignore storage quota errors in private mode.
+    // Ignore localStorage quota issues.
   }
 }
 
-export default function SettingsView({ user, prefs, onChangePrefs, initials }) {
-  const [tab, setTab] = useState('general')
-  const [profileOpen, setProfileOpen] = useState(false)
-  const [resetOpen, setResetOpen] = useState(false)
-  const [draftName, setDraftName] = useState(prefs.displayName || user.username)
-  const [savedNotice, setSavedNotice] = useState('')
+const SECTIONS = [
+  { id: 'general', label: 'Chung', icon: 'settings' },
+  { id: 'network', label: 'Mạng', icon: 'network' },
+  { id: 'notifications', label: 'Thông báo', icon: 'bell' },
+  { id: 'appearance', label: 'Giao diện', icon: 'moon' },
+  { id: 'about', label: 'Giới thiệu', icon: 'info' },
+]
 
-  function update(patch) {
-    const next = { ...prefs, ...patch }
-    savePrefs(user.username, next)
-    onChangePrefs(next)
-  }
+export default function SettingsView({
+  user,
+  profile,
+  preferences,
+  onPreferenceChange,
+  onEditProfile,
+  onReset,
+  onBackToChats,
+  onOpenAdmin,
+  onLogout,
+  busy,
+}) {
+  const [section, setSection] = useState('general')
+  const [languageOpen, setLanguageOpen] = useState(false)
+  const [autoDiscover, setAutoDiscover] = useState(true)
 
-  function saveProfile(event) {
-    event.preventDefault()
-    const clean = draftName.trim() || user.username
-    update({ displayName: clean })
-    setProfileOpen(false)
-    setSavedNotice('Đã lưu thay đổi hồ sơ cục bộ.')
-  }
-
-  function confirmReset() {
-    const fresh = { ...DEFAULT_PREFS, displayName: user.username }
-    savePrefs(user.username, fresh)
-    onChangePrefs(fresh)
-    setDraftName(user.username)
-    setResetOpen(false)
-    setSavedNotice('Đã khôi phục cài đặt mặc định.')
-  }
-
-  const navItems = [
-    { id: 'general', icon: '⚙', label: 'Chung' },
-    { id: 'network', icon: '⌘', label: 'Mạng & Bảo mật' },
-    { id: 'notifications', icon: '🔔', label: 'Thông báo' },
-    { id: 'appearance', icon: '◐', label: 'Giao diện' },
-    { id: 'about', icon: 'ⓘ', label: 'Giới thiệu' },
-  ]
-
-  const shownName = prefs.displayName || user.username
+  const activeSection = SECTIONS.find(item => item.id === section) || SECTIONS[0]
+  const subtitle =
+    section === 'general'
+      ? 'Quản lý hồ sơ, khởi động và ngôn ngữ ứng dụng.'
+      : section === 'notifications'
+        ? 'Tùy chỉnh cách PulseChat thông báo khi có tin nhắn mới.'
+        : section === 'network'
+          ? 'Theo dõi trạng thái kết nối WebSocket và mã hóa AES-256-GCM.'
+          : section === 'appearance'
+            ? 'Tùy chỉnh cách PulseChat hiển thị trên thiết bị.'
+            : 'Thông tin về ứng dụng PulseChat.'
 
   return (
-    <div className="settings-layout">
-      <aside className="settings-sidebar">
-        <div className="settings-sidebar-head">
-          <h2>Cài đặt</h2>
-          <p>Tùy chỉnh trải nghiệm PulseChat</p>
+    <main className="settings-screen">
+      <header className="app-topbar">
+        <button
+          type="button"
+          style={{ padding: 0, border: 0, background: 'transparent' }}
+          onClick={onBackToChats}
+          aria-label="Quay lại tin nhắn"
+        >
+          <Brand subtitle={false} />
+        </button>
+        <div className="app-topbar__right">
+          <span className="connection-status"><i />Đã kết nối mạng nội bộ</span>
+          <button type="button" className="topbar-profile-btn" onClick={onEditProfile} title="Hồ sơ cá nhân">
+            <Avatar initials={profile.initials} imageUrl={profile.avatarUrl} size="sm" />
+            <span>{profile.displayName}</span>
+          </button>
+          <button type="button" className="icon-button" disabled={busy} onClick={onLogout} title="Đăng xuất" aria-label="Đăng xuất">
+            <Icon name="log-out" size={19} />
+          </button>
         </div>
-        <nav className="settings-nav">
-          {navItems.map(item => (
-            <button
-              key={item.id}
-              type="button"
-              className={tab === item.id ? 'settings-nav-item active' : 'settings-nav-item'}
-              onClick={() => { setTab(item.id); setSavedNotice('') }}
-            >
-              <span className="settings-nav-icon">{item.icon}</span>
-              <span>{item.label}</span>
+      </header>
+
+      <div className="settings-layout">
+        <nav className="app-rail" aria-label="Điều hướng chính">
+          <div className="app-rail__main">
+            <button type="button" onClick={onBackToChats} title="Tin nhắn"><Icon name="mail" size={21} /></button>
+            <button type="button" onClick={onBackToChats} title="Phòng chat"><Icon name="users" size={21} /></button>
+          </div>
+          <div className="app-rail__bottom">
+            {user.is_admin && (
+              <button type="button" onClick={onOpenAdmin} title="AdminSF Console"><Icon name="shield" size={21} /></button>
+            )}
+            <button type="button" className="is-active" title="Cài đặt"><Icon name="settings" size={21} /></button>
+            <button type="button" className="rail-profile" onClick={onEditProfile} title="Hồ sơ cá nhân">
+              <Avatar initials={profile.initials} imageUrl={profile.avatarUrl} size="sm" />
             </button>
-          ))}
+          </div>
         </nav>
-      </aside>
 
-      <section className="settings-main">
-        {savedNotice && <p className="alert-success" role="status">{savedNotice}</p>}
+        <aside className="settings-sidebar">
+          <h1>Cài đặt</h1>
+          <p>Tùy chỉnh trải nghiệm PulseChat</p>
+          <div className="settings-nav">
+            {SECTIONS.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                className={section === item.id ? 'is-active' : ''}
+                onClick={() => { setSection(item.id); setLanguageOpen(false) }}
+              >
+                <Icon name={item.icon} size={18} />
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </aside>
 
-        {tab === 'general' && (
-          <div className="settings-section">
-            <div className="settings-title">
-              <h3>Cài đặt chung</h3>
-              <p>Quản lý hồ sơ hiển thị, khởi động và ngôn ngữ ứng dụng.</p>
-            </div>
+        <section className="settings-main">
+          <header className="settings-main__heading">
+            <h2>
+              {section === 'general'
+                ? 'Cài đặt chung'
+                : section === 'notifications'
+                  ? 'Cài đặt thông báo'
+                  : `Cài đặt ${activeSection.label.toLowerCase()}`}
+            </h2>
+            <p>{subtitle}</p>
+          </header>
 
-            <div className="settings-card profile-row">
-              <div className="profile-row-left">
-                <div className="avatar-circle lg tint">{initials(shownName)}</div>
+          {section === 'general' && (
+            <div className="settings-content">
+              <article className="settings-card profile-settings-card">
+                <Avatar initials={profile.initials} imageUrl={profile.avatarUrl} size="xl" />
                 <div>
-                  <strong>{shownName}</strong>
-                  <div className="muted-sm">Tài khoản: {user.username}</div>
+                  <strong>{profile.displayName}</strong>
+                  <small>Tài khoản: {profile.username}{user.is_admin ? ' • Quản trị viên' : ''}</small>
                 </div>
-              </div>
-              <button
-                type="button"
-                className="btn-outline"
-                onClick={() => { setDraftName(shownName); setProfileOpen(true) }}
-              >
-                Chỉnh sửa
-              </button>
-            </div>
+                <button type="button" className="button button--outline button--sm" onClick={onEditProfile}>
+                  Chỉnh sửa
+                </button>
+              </article>
 
-            <div className="settings-card toggle-row">
-              <div>
-                <strong>Tự khởi động cùng hệ thống</strong>
-                <p>Mở PulseChat sẵn sàng kết nối khi truy cập lại trình duyệt.</p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={prefs.autoStart}
-                className={prefs.autoStart ? 'toggle on' : 'toggle'}
-                onClick={() => update({ autoStart: !prefs.autoStart })}
-              >
-                <span />
-              </button>
-            </div>
+              <article className="settings-card preference-card">
+                <div>
+                  <strong>Tự khởi động cùng hệ thống</strong>
+                  <small>Mở PulseChat sẵn sàng khi truy cập lại trình duyệt.</small>
+                </div>
+                <Toggle
+                  checked={preferences.autoStart}
+                  onChange={value => onPreferenceChange('autoStart', value)}
+                  label="Tự khởi động cùng hệ thống"
+                />
+              </article>
 
-            <div className="settings-card select-row">
-              <div>
+              <article className="settings-card preference-card">
                 <strong>Ngôn ngữ giao diện</strong>
-                <p>Áp dụng cho nhãn điều hướng và thông báo ứng dụng.</p>
-              </div>
-              <select
-                aria-label="Ngôn ngữ giao diện"
-                value={prefs.language}
-                onChange={e => update({ language: e.target.value })}
-              >
-                <option value="vi">Tiếng Việt</option>
-                <option value="en">English</option>
-              </select>
-            </div>
+                <div className="language-select-wrap">
+                  <button
+                    type="button"
+                    className="language-select"
+                    aria-expanded={languageOpen}
+                    onClick={() => setLanguageOpen(open => !open)}
+                  >
+                    {preferences.language}
+                    <Icon name={languageOpen ? 'chevron-up' : 'chevron-down'} size={15} />
+                  </button>
+                  {languageOpen && (
+                    <div className="language-menu">
+                      {['Tiếng Việt', 'English'].map(value => (
+                        <button
+                          key={value}
+                          type="button"
+                          onClick={() => { onPreferenceChange('language', value); setLanguageOpen(false) }}
+                        >
+                          {value}
+                          {preferences.language === value && <Icon name="check" size={16} />}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </article>
 
-            <div>
-              <button type="button" className="btn-outline" onClick={() => setResetOpen(true)}>
+              <button type="button" className="button button--outline button--sm restore-button" onClick={onReset}>
                 Khôi phục mặc định
               </button>
             </div>
-            <div className="settings-version">PulseChat • Phiên bản 1.0.0</div>
-          </div>
-        )}
+          )}
 
-        {tab === 'network' && (
-          <div className="settings-section">
-            <div className="settings-title">
-              <h3>Mạng & Bảo mật</h3>
-              <p>Thông số kết nối WebSocket và mã hóa lưu trữ hiện đang hoạt động.</p>
-            </div>
-            <div className="settings-card">
-              <div className="kv-list">
-                <div><span>Máy chủ hiện tại</span><strong>{location.host}</strong></div>
-                <div><span>Giao thức Realtime</span><strong>{location.protocol === 'https:' ? 'WSS (TLS)' : 'WS (RFC 6455)'}</strong></div>
-                <div><span>Mã hóa lưu trữ (DB)</span><strong>AES-256-GCM (AAD theo Room UUID)</strong></div>
-                <div><span>Xác thực phiên</span><strong>Django Session Cookie + CSRF Token</strong></div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {tab === 'notifications' && (
-          <div className="settings-section">
-            <div className="settings-title">
-              <h3>Cài đặt thông báo</h3>
-              <p>Tùy chỉnh cách PulseChat thông báo khi có tin nhắn mới.</p>
-            </div>
-
-            {[
-              ['desktopNotify', 'Thông báo trên màn hình', 'Hiển thị khi có tin nhắn mới đến.'],
-              ['soundNotify', 'Âm thanh thông báo', 'Phát âm thanh nhẹ khi nhận tin nhắn trong phòng.'],
-              ['messagePreview', 'Xem trước nội dung tin nhắn', 'Hiển thị đoạn trích ngắn của tin nhắn mới.'],
-            ].map(([key, title, desc]) => (
-              <div key={key} className="settings-card toggle-row">
+          {section === 'notifications' && (
+            <div className="settings-content">
+              <article className="settings-card preference-card">
                 <div>
-                  <strong>{title}</strong>
-                  <p>{desc}</p>
+                  <strong>Thông báo trên màn hình</strong>
+                  <small>Hiển thị thông báo nổi khi có tin nhắn mới.</small>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={prefs[key]}
-                  className={prefs[key] ? 'toggle on' : 'toggle'}
-                  onClick={() => update({ [key]: !prefs[key] })}
-                >
-                  <span />
-                </button>
-              </div>
-            ))}
-
-            <div className="settings-note">
-              <strong>Lưu ý</strong>
-              <p>Thông báo trên màn hình còn phụ thuộc vào quyền thông báo của trình duyệt và hệ điều hành.</p>
-            </div>
-            <div className="settings-version">PulseChat • Phiên bản 1.0.0</div>
-          </div>
-        )}
-
-        {tab === 'appearance' && (
-          <div className="settings-section">
-            <div className="settings-title">
-              <h3>Giao diện</h3>
-              <p>Tùy chỉnh mật độ hiển thị tin nhắn trong khung trò chuyện.</p>
-            </div>
-            <div className="settings-card toggle-row">
-              <div>
-                <strong>Chế độ hiển thị gọn (Compact)</strong>
-                <p>Thu gọn khoảng cách giữa các bong bóng tin nhắn để xem nhiều nội dung hơn.</p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={prefs.compactMode}
-                className={prefs.compactMode ? 'toggle on' : 'toggle'}
-                onClick={() => update({ compactMode: !prefs.compactMode })}
-              >
-                <span />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {tab === 'about' && (
-          <div className="settings-section">
-            <div className="settings-title">
-              <h3>Giới thiệu PulseChat</h3>
-              <p>Ứng dụng nhắn tin realtime xây dựng bằng Django Channels, React và mã hóa AES-256-GCM.</p>
-            </div>
-            <div className="settings-card">
-              <div className="kv-list">
-                <div><span>Ứng dụng</span><strong>PulseChat — Desktop Realtime Messenger</strong></div>
-                <div><span>Phiên bản</span><strong>1.0.0</strong></div>
-                <div><span>Backend</span><strong>Django 5.2 • DRF • Async Channels / Daphne</strong></div>
-                <div><span>Bảo mật dữ liệu</span><strong>AES-256-GCM + PBKDF2-SHA256</strong></div>
-              </div>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {profileOpen && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Chỉnh sửa hồ sơ">
-          <form className="modal-card" onSubmit={saveProfile}>
-            <div className="modal-head">
-              <div>
-                <h3>Chỉnh sửa hồ sơ</h3>
-                <p>Cập nhật tên hiển thị cục bộ của bạn trên trình duyệt này.</p>
-              </div>
-              <button type="button" className="icon-close" onClick={() => setProfileOpen(false)}>×</button>
-            </div>
-            <div className="modal-body">
-              <div className="modal-avatar-row">
-                <div className="avatar-circle xl tint">{initials(draftName || user.username)}</div>
+                <Toggle
+                  checked={preferences.desktopNotifications}
+                  onChange={value => onPreferenceChange('desktopNotifications', value)}
+                  label="Thông báo trên màn hình"
+                />
+              </article>
+              <article className="settings-card preference-card">
                 <div>
-                  <strong>Ảnh đại diện chữ cái</strong>
-                  <p>Tự động tạo theo tên hiển thị của bạn.</p>
+                  <strong>Âm thanh thông báo</strong>
+                  <small>Phát âm thanh khi nhận được tin nhắn mới.</small>
                 </div>
+                <Toggle
+                  checked={preferences.notificationSound}
+                  onChange={value => onPreferenceChange('notificationSound', value)}
+                  label="Âm thanh thông báo"
+                />
+              </article>
+              <article className="settings-card preference-card">
+                <div>
+                  <strong>Xem trước nội dung tin nhắn</strong>
+                  <small>Hiển thị đoạn trích ngắn của tin nhắn trong thông báo.</small>
+                </div>
+                <Toggle
+                  checked={preferences.messagePreview}
+                  onChange={value => onPreferenceChange('messagePreview', value)}
+                  label="Xem trước nội dung tin nhắn"
+                />
+              </article>
+              <div className="notice notice--soft">
+                <strong>Lưu ý</strong>
+                <p>Thông báo trên màn hình còn phụ thuộc vào quyền thông báo của trình duyệt và hệ điều hành.</p>
               </div>
-              <label className="field">
-                <span>Tên hiển thị</span>
-                <input value={draftName} onChange={e => setDraftName(e.target.value)} maxLength={40} required />
-                <small className="field-hint">Tên này hiển thị trong thanh hồ sơ và cài đặt của bạn.</small>
-              </label>
-              <label className="field">
-                <span>Tên tài khoản</span>
-                <input value={user.username} disabled className="locked-input" />
-                <small className="field-hint">Tên tài khoản dùng để đăng nhập và định danh trên server.</small>
-              </label>
             </div>
-            <div className="modal-foot">
-              <button type="button" className="btn-outline" onClick={() => setProfileOpen(false)}>Hủy</button>
-              <button className="btn-primary">Lưu thay đổi</button>
-            </div>
-          </form>
-        </div>
-      )}
+          )}
 
-      {resetOpen && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Khôi phục cài đặt mặc định">
-          <div className="modal-card sm">
-            <div className="modal-warn-icon">!</div>
-            <h3>Khôi phục cài đặt mặc định?</h3>
-            <p className="muted">
-              Các tùy chỉnh ứng dụng sẽ được đưa về trạng thái ban đầu. Tài khoản và lịch sử trò chuyện của bạn sẽ không bị xóa.
-            </p>
-            <div className="modal-scope-note">
-              Chỉ khôi phục cài đặt giao diện, ngôn ngữ và thông báo.
+          {section === 'network' && (
+            <div className="settings-content">
+              <article className="settings-card">
+                <div className="network-symbol"><Icon name="network" size={24} /></div>
+                <div>
+                  <strong>Đã kết nối bảo mật</strong>
+                  <small>WebSocket realtime kết hợp mã hóa AES-256-GCM khi lưu trữ.</small>
+                  <span className="connection-status" style={{ marginTop: 4 }}><i />Kết nối ổn định</span>
+                </div>
+              </article>
+              <article className="settings-card preference-card">
+                <div>
+                  <strong>Đồng bộ danh sách phòng tự động</strong>
+                  <small>Tự động kiểm tra phòng mới mỗi 5 giây.</small>
+                </div>
+                <Toggle checked={autoDiscover} onChange={setAutoDiscover} label="Đồng bộ danh sách phòng tự động" />
+              </article>
+              <article className="settings-card network-info-card">
+                <div><span>Giao thức</span><strong>{location.protocol === 'https:' ? 'HTTPS / WSS' : 'HTTP / WS'}</strong></div>
+                <div><span>Mã hóa DB</span><strong>AES-256-GCM</strong></div>
+                <div><span>Trạng thái</span><strong className="text-success">Sẵn sàng</strong></div>
+              </article>
             </div>
-            <div className="modal-foot">
-              <button type="button" className="btn-outline" onClick={() => setResetOpen(false)}>Hủy</button>
-              <button type="button" className="btn-primary" onClick={confirmReset}>Khôi phục</button>
+          )}
+
+          {section === 'appearance' && (
+            <div className="settings-content">
+              <article className="settings-card preference-card">
+                <div>
+                  <strong>Chủ đề giao diện</strong>
+                  <small>Thiết kế PulseChat hiện sử dụng chế độ sáng chuẩn Figma.</small>
+                </div>
+                <span className="static-choice"><Icon name="sun" size={16} />Sáng</span>
+              </article>
             </div>
-          </div>
-        </div>
-      )}
-    </div>
+          )}
+
+          {section === 'about' && (
+            <div className="settings-content">
+              <article className="settings-card about-card">
+                <Brand subtitle={false} />
+                <h3>PulseChat</h3>
+                <p>Nhắn tin realtime bảo mật với Django Channels & React</p>
+              </article>
+              <article className="settings-card about-row"><span>Phiên bản</span><strong>1.0.0</strong></article>
+              <article className="settings-card about-row"><span>Mã hóa lưu trữ</span><strong>AES-256-GCM (AAD theo Room UUID)</strong></article>
+            </div>
+          )}
+
+          <footer className="settings-version">PulseChat • Phiên bản 1.0.0</footer>
+        </section>
+      </div>
+    </main>
   )
 }
