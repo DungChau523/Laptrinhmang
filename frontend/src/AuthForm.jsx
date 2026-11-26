@@ -11,17 +11,10 @@ export default function AuthForm({ onLogin, adminPortal = false, onExitAdmin }) 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [retryAfter, setRetryAfter] = useState(0)
 
   useEffect(() => {
     if (adminPortal) setRegister(false)
   }, [adminPortal])
-
-  useEffect(() => {
-    if (!retryAfter) return
-    const timer = setTimeout(() => setRetryAfter(value => Math.max(0, value - 1)), 1000)
-    return () => clearTimeout(timer)
-  }, [retryAfter])
 
   const required = register ? ['username', 'email', 'password', 'confirmPassword'] : ['username', 'password']
   const missing = required.some(field => !values[field].trim())
@@ -34,7 +27,7 @@ export default function AuthForm({ onLogin, adminPortal = false, onExitAdmin }) 
 
   async function submit(event) {
     event.preventDefault()
-    if (busy || (!register && retryAfter > 0)) return
+    if (busy) return
     const invalid = validateAuth(values, register)
     if (invalid) {
       setError(invalid.message)
@@ -59,7 +52,6 @@ export default function AuthForm({ onLogin, adminPortal = false, onExitAdmin }) 
       onLogin(result.user, result.message || '', adminPortal && Boolean(result.user?.is_admin))
     } catch (e) {
       setError(e.message)
-      if (e.status === 429) setRetryAfter(e.retryAfter || 300)
     } finally {
       setBusy(false)
     }
@@ -114,8 +106,7 @@ export default function AuthForm({ onLogin, adminPortal = false, onExitAdmin }) 
             </div>
           </label>
           {error && <p className="alert-banner alert-banner--error" role="alert">{error}</p>}
-          {retryAfter > 0 && <p className="alert-banner alert-banner--info" role="status">Thử lại sau {retryAfter} giây.</p>}
-          <button className="button button--primary auth-submit" disabled={busy || missing || retryAfter > 0}>
+          <button className="button button--primary auth-submit" disabled={busy || missing}>
             {busy ? 'Đang xác thực...' : 'Đăng nhập Admin Console'}
           </button>
           <div className="auth-switch">
@@ -230,14 +221,11 @@ export default function AuthForm({ onLogin, adminPortal = false, onExitAdmin }) 
 
             {error && <p className="form-message form-message--error" role="alert">{error}</p>}
             {notice && <p className="form-message" role="status">{notice}</p>}
-            {!register && retryAfter > 0 && (
-              <p className="form-message" role="status">Bạn có thể thử lại sau {retryAfter} giây.</p>
-            )}
 
             <button
               className="button button--primary auth-submit"
               type="submit"
-              disabled={busy || missing || (!register && retryAfter > 0)}
+              disabled={busy || missing}
             >
               {busy ? 'Đang xử lý...' : register ? 'Tạo tài khoản' : 'Đăng nhập'}
             </button>

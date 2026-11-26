@@ -6,7 +6,7 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_GET, require_POST
 from chat.service import auth
 from chat.service.errors import (AccountConflict, AccountDisabled, AuthenticationFailed,
-                                 InvalidOperation, TooManyLoginAttempts)
+                                 InvalidOperation)
 from ..events import revoke_session
 
 
@@ -68,10 +68,6 @@ def sign_in(request):
         return JsonResponse({'error': error.detail}, status=401)
     except AccountDisabled as error:
         return JsonResponse({'error': error.detail}, status=403)
-    except TooManyLoginAttempts as error:
-        response = JsonResponse({'error': error.detail, 'retryAfter': error.retry_after}, status=429)
-        response['Retry-After'] = str(error.retry_after)
-        return response
     if data.get('scope') == 'admin' and not (user.is_staff or user.is_superuser):
         return JsonResponse({'error': 'Tài khoản này không có quyền quản trị viên.'}, status=403)
     login(request, user)

@@ -1,13 +1,10 @@
-import hashlib
-from django.conf import settings
 from django.contrib.auth import authenticate as django_authenticate, get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from chat.database import throttle, users
+from chat.database import users
 from .auth_validation import LoginForm, RegistrationForm
-from .errors import (AccountConflict, AccountDisabled, AuthenticationFailed,
-                     InvalidOperation, TooManyLoginAttempts)
+from .errors import AccountConflict, AccountDisabled, AuthenticationFailed, InvalidOperation
 
 
 def register(data):
@@ -39,23 +36,12 @@ def authenticate(data, *, client_address=''):
     if not form.is_valid():
         raise InvalidOperation(dict(form.errors))
     username, password = form.cleaned_data['username'], form.cleaned_data['password']
-    key = hashlib.sha256(f'{client_address}:{username.casefold()}'.encode()).hexdigest()
-    limit, seconds = settings.LOGIN_FAILURE_LIMIT, settings.LOGIN_LOCKOUT_SECONDS
-    retry = throttle.retry_after(key, limit)
-    if retry:
-        raise TooManyLoginAttempts(retry)
     # Existing accounts remain usable even if created before the new 3–40 rule.
     user = django_authenticate(username=username, password=password)
     if user is not None:
-        throttle.clear(key)
         return user
     candidate = users.find_by_username(username)
-    disabled = candidate is not None and not candidate.is_active and candidate.check_password(password)
-    throttle.record_failure(key, limit, seconds)
-    retry = throttle.retry_after(key, limit)
-    if retry:
-        raise TooManyLoginAttempts(retry)
-    if disabled:
+    if candidate is not None and not candidate.is_active and candidate.check_password(password):
         raise AccountDisabled('Tài khoản của bạn đã bị khóa hoặc vô hiệu hóa.')
     raise AuthenticationFailed('Tên đăng nhập hoặc mật khẩu không chính xác.')
 

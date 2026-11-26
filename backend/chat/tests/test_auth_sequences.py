@@ -76,24 +76,13 @@ class AuthSequenceTests(TestCase):
         get_user_model().objects.create_user('an', password='oldpwd')
         self.assertEqual(self.post('login', {'username': 'an', 'password': 'oldpwd'}).status_code, 200)
 
-    @override_settings(LOGIN_FAILURE_LIMIT=2)
-    def test_login_rate_limit_expiry_and_success_reset(self):
+    def test_repeated_failed_logins_do_not_lock_out(self):
         get_user_model().objects.create_user('alice', password=self.data['password'])
         payload = {'username': 'alice', 'password': 'wrong-password'}
-        self.assertEqual(self.post('login', payload).status_code, 401)
-        blocked = self.post('login', payload)
-        self.assertEqual(blocked.status_code, 429)
-        self.assertGreater(int(blocked['Retry-After']), 0)
-        self.assertLessEqual(int(blocked['Retry-After']), 300)
+        for _ in range(10):
+            self.assertEqual(self.post('login', payload).status_code, 401)
         good = {**payload, 'password': self.data['password']}
-        self.assertEqual(self.post('login', good).status_code, 429)
-        LoginThrottle.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
         self.assertEqual(self.post('login', good).status_code, 200)
-        self.assertEqual(LoginThrottle.objects.count(), 0)
-        self.post('logout', {})
-        self.assertEqual(self.post('login', payload).status_code, 401)
-        self.assertEqual(self.post('login', good).status_code, 200)
-        self.assertEqual(LoginThrottle.objects.count(), 0)
 
     def test_csrf_is_json_for_every_auth_post(self):
         client = Client(enforce_csrf_checks=True)
