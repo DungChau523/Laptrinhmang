@@ -20,10 +20,13 @@ class Room(models.Model):
     name = models.CharField(max_length=80)
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='owned_rooms')
     members = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name='chat_rooms')
-    created_at = models.DateTimeField(auto_now_add=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:
         ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.name} ({self.pk})'
 
 
 class Message(models.Model):
@@ -32,9 +35,15 @@ class Message(models.Model):
     username = models.CharField(max_length=150)
     conversation = models.ForeignKey(Room, null=True, blank=True, on_delete=models.CASCADE, related_name='messages')
     sender = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
-    content = models.CharField(max_length=2000)
+    content = models.TextField()
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['id']
+        indexes = [
+            models.Index(fields=['conversation', '-id'], name='chat_msg_conv_id_idx'),
+        ]
+
+    def __str__(self):
+        return f'Message #{self.pk} in {self.room} by {self.username}'
 

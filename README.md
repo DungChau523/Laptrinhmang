@@ -1,31 +1,53 @@
-# Realtime Chat — Django + React
+# PulseChat — Realtime Messenger (Django + React)
 
-Django REST Framework + Channels/Daphne, React/Vite. Có đăng ký/đăng nhập, tạo phòng, thêm tài khoản bằng username và chat realtime chỉ dành cho thành viên.
+Django REST Framework + Async Channels/Daphne, React/Vite (giao diện **PulseChat** + **AdminSF Console**). Hỗ trợ đăng ký/đăng nhập (CSRF + rate limit), tạo phòng, thêm thành viên bằng username, mã hóa tin nhắn **AES-256-GCM** khi lưu trữ và chat realtime chỉ dành cho thành viên.
 
-[Hướng dẫn Docker local → production](LOCAL-TO-PRODUCTION.md): PostgreSQL + Redis + Nginx, cổng 18080. Cách chạy source bên dưới dùng SQLite và channel layer trong bộ nhớ.
+[Hướng dẫn Docker local → production](LOCAL-TO-PRODUCTION.md): PostgreSQL + Redis + Nginx, cổng 18080. Cách chạy từ source bên dưới dùng SQLite và `InMemoryChannelLayer` (hoặc tự chuyển sang PostgreSQL/Redis khi đặt `DATABASE_URL` và `REDIS_URL`).
 
-## Chạy từ source trên Windows
+## Khởi động Backend (BE) và Frontend (FE)
 
-Terminal 1 tại thư mục gốc:
+Mở **2 terminal** tại thư mục gốc dự án.
+
+### 1. Cài đặt lần đầu (chỉ chạy 1 lần trên máy mới)
 
 ```powershell
+# Tạo môi trường ảo Python 3.14 & cài gói Backend
+py -3.14 -m venv venv
 .\venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+.\venv\Scripts\python.exe backend\manage.py migrate
+
+# Cài gói Frontend (Node.js 24+)
+cd frontend
+npm ci
+cd ..
+```
+
+### 2. Chạy Backend (Terminal 1 — cổng `8000`)
+
+```powershell
 .\venv\Scripts\python.exe backend\manage.py migrate
 .\venv\Scripts\python.exe backend\manage.py runserver 127.0.0.1:8000
 ```
 
-Terminal 2:
+> **Tùy chọn khóa mã hóa riêng (local dev mặc định tự suy dẫn từ `SECRET_KEY`):**
+> ```powershell
+> $env:CHAT_ENCRYPTION_KEY = (.\venv\Scripts\python.exe -c "import os, base64; print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
+> .\venv\Scripts\python.exe backend\manage.py runserver 127.0.0.1:8000
+> ```
+
+### 3. Chạy Frontend (Terminal 2 — cổng `5173`)
 
 ```powershell
 cd frontend
-npm ci
 npm run dev
 ```
 
-Mở http://127.0.0.1:5173. Dùng cùng hostname nhất quán khi đăng nhập.
-Máy hiện tại đã có venv; trên máy mới tạo bằng `py -3.14 -m venv venv`.
-Môi trường đã dùng: Python 3.14 và Node.js 24. Vite proxy chuyển tiếp /api/ và /ws/ tới Django.
-Dừng server bằng Ctrl+C trong mỗi terminal.
+Mở **http://127.0.0.1:5173** (giữ nguyên hostname `127.0.0.1` khi đăng nhập để cookie phiên hoạt động đồng bộ).
+- Vite proxy tự chuyển tiếp `/api/` và `/ws/` tới Backend `127.0.0.1:8000`.
+- Sau khi đăng nhập có thể chuyển giữa **PulseChat** (tin nhắn, cài đặt) và **AdminSF Console** trực tiếp trên giao diện.
+- Nhấn `Ctrl + C` ở từng terminal để dừng BE/FE.
+
+> **macOS / Linux:** thay `py -3.14 -m venv venv` bằng `python3 -m venv venv` và thay `.\venv\Scripts\python.exe` bằng `./venv/bin/python`.
 
 ## Tạo phòng và thêm người dùng
 
@@ -76,8 +98,9 @@ backend/
     │   ├── events.py        # Thông báo thu hồi phiên qua Channels
     │   ├── urls.py
     │   └── routing.py
-    ├── service/              # Nghiệp vụ, phân quyền, transaction
+    ├── service/              # Nghiệp vụ, phân quyền, mã hóa, transaction
     │   ├── auth.py
+    │   ├── crypto.py         # Mã hóa/giải mã AES-256-GCM (Encryption-at-Rest)
     │   ├── rooms.py
     │   ├── messages.py
     │   └── errors.py        # Lỗi nghiệp vụ, không gắn HTTP status
@@ -116,21 +139,27 @@ Ví dụ gửi tin: `api/consumers.py` → `service/messages.py:send_message` �
 | POST /api/rooms/ | Tạo phòng với name (1–80 ký tự sau trim) |
 | GET /api/rooms/{uuid}/members/ | Thông tin phòng và danh sách username |
 | POST /api/rooms/{uuid}/members/ | Chủ phòng thêm username |
-| GET /api/rooms/{uuid}/messages/ | 100 tin gần nhất, cũ đến mới |
-| /ws/chat/{uuid}/ | WebSocket với session cookie của thành viên |
+| GET /api/rooms/{uuid}/messages/ | Tối đa 100 tin gần nhất (cũ đến mới); hỗ trợ `?before_id=<id>&limit=<1..100>` |
+| /ws/chat/{uuid}/ | WebSocket (async) với session cookie của thành viên |
 
-Mọi POST phải có CSRF token hợp lệ. WebSocket gửi `{"content":"Xin chào!"}`; trả id, room, username, content, created_at hoặc error.
+Mọi POST phải có CSRF token hợp lệ. WebSocket gửi `{"content":"Xin chào!"}`; trả id, room, username, content, created_at hoặc error (chuỗi tiếng Việt thống nhất).
 Tin nhắn tối đa 2000 ký tự. Tên phòng có thể trùng, định danh phòng là UUID riêng.
 
 WebSocket trả thêm `is_own` để xác nhận tin đến từ chính kết nối gửi. Ô nhập được giữ và tạm khóa trong lúc chờ xác nhận; lỗi server/mất kết nối mở khóa và giữ nội dung để thử lại. Tin từ tab khác không xóa draft hiện tại. Người gửi vẫn được xác thực bằng session, không lấy từ query string.
 
-Cấu hình source hỗ trợ `DJANGO_DEBUG`, `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` (danh sách phân cách bằng dấu phẩy). Khi `DJANGO_DEBUG=False` phải cung cấp secret key. Các biến này không thay thế toàn bộ cấu hình production trong hướng dẫn triển khai.
+Cấu hình hỗ trợ qua biến môi trường: `DJANGO_DEBUG`, `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS` (các danh sách phân cách bằng dấu phẩy), `CHAT_ENCRYPTION_KEY` (khóa AES-256 dạng URL-safe Base64, giải mã đúng 32 byte), `DATABASE_URL` (`postgresql://...`, tự bật `CONN_HEALTH_CHECKS` và `sslmode=require` khi `DEBUG=False`, tùy chỉnh `DJANGO_DB_CONN_MAX_AGE`), `REDIS_URL` (`redis://` hoặc `rediss://`), `DJANGO_COOKIE_SAMESITE`, `DJANGO_COOKIE_DOMAIN`. Khi `DJANGO_DEBUG=False` phải cung cấp cả `DJANGO_SECRET_KEY` và `CHAT_ENCRYPTION_KEY`; khi `DJANGO_DEBUG=True` và chưa đặt `CHAT_ENCRYPTION_KEY`, hệ thống tự suy dẫn khóa dev 32 byte bằng `SHA-256(SECRET_KEY)`.
+
+### Mã hóa tin nhắn (AES-256-GCM — Encryption-at-Rest)
+
+- `chat/service/crypto.py` mã hóa nội dung tin nhắn bằng **AES-256-GCM** (nonce ngẫu nhiên 12 byte mỗi tin, `AAD = room UUID`) với định dạng `enc:v1:<urlsafe_base64(nonce_12B + ciphertext + tag_16B)>` trước khi lưu cột `TextField` trong DB.
+- `chat/service/messages.py` mã hóa trong `send_message()` và giải mã trong `history()`. Tin nhắn cũ không có tiền tố `enc:v1:` vẫn đọc bình thường (tương thích ngược); bản mã hỏng/sai khóa/sai phòng (`InvalidTag`, `ValueError`) được ghi log và trả `[Không thể giải mã tin nhắn]` để không làm lỗi toàn bộ lịch sử.
+- Tạo khóa 256-bit mới trên PowerShell: `.\venv\Scripts\python.exe -c "import os, base64; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"`.
 
 Đăng ký: username 3–40 ký tự `[a-zA-Z0-9_-]`, email hợp lệ, mật khẩu ít nhất 8 ký tự và đạt `AUTH_PASSWORD_VALIDATORS`. Trùng username/email trả 409; đăng ký thành công trả 201 và đăng nhập ngay.
 Đăng nhập: sai tài khoản/mật khẩu trả chung 401; tài khoản vô hiệu hóa với mật khẩu đúng trả 403; thiếu/sai CSRF trả JSON 403. Sau 5 lần xác thực sai cho cùng địa chỉ kết nối backend + username trong cửa sổ 5 phút, trả 429 kèm Retry-After và khóa 5 phút kể từ lần thứ 5. Thành công xóa bộ đếm; hết hạn cho thử lại. Backend dùng REMOTE_ADDR, không tin X-Forwarded-For từ client; sau proxy, nhiều người có thể chia sẻ địa chỉ, nhưng bucket vẫn tách theo username. Production cần cấu hình proxy tin cậy/rate limit bổ sung phù hợp.
 Để tài khoản cũ không bị khóa ngoài ý muốn, đăng nhập vẫn nhận username/mật khẩu trước thời điểm siết quy tắc đăng ký.
 
-[Đối chiếu các sequence và kiểm thử](docs/SEQUENCE-IMPLEMENTATION.md).
+[Đối chiếu các sequence và kiểm thử](docs/SEQUENCE-IMPLEMENTATION.md) · [Toàn bộ Sequence Diagrams (Mermaid)](docs/sequence-diagram.md).
 
 ## Kiểm tra
 
@@ -155,5 +184,5 @@ Oxlint native bị Windows Application Control chặn trên máy hiện tại; k
 
 ## Giới hạn development
 
-Chưa có tự reconnect, tải bù tin nhắn, phân trang lịch sử, giới hạn tốc độ gửi tin nhắn, reset password hay quản lý/xóa thành viên. Rate limit đăng nhập đã có.
+Chưa có tự reconnect, tải bù tin nhắn sau mất mạng, giới hạn tốc độ gửi tin nhắn WebSocket, upload tệp đính kèm, reset password hay quản lý/xóa thành viên. Đã có rate limit đăng nhập và phân trang lịch sử (`?before_id` & `?limit`).
 In-memory chỉ dành cho một tiến trình development. Docker dùng Redis và PostgreSQL nhưng vẫn là cấu hình local (DEBUG=True, secrets demo, HTTP). Trước production cần cấu hình secrets, HTTPS/WSS, host/origin, backup và giám sát riêng.

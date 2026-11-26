@@ -10,8 +10,11 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import base64
+import hashlib
 import os
 from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -32,6 +35,21 @@ SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY') or (
 if not SECRET_KEY:
     raise RuntimeError('DJANGO_SECRET_KEY must be set when DEBUG is False.')
 
+_raw_encryption_key = os.environ.get('CHAT_ENCRYPTION_KEY', '').strip()
+if _raw_encryption_key:
+    try:
+        CHAT_ENCRYPTION_KEY = base64.b64decode(
+            _raw_encryption_key.encode('ascii'), altchars=b'-_', validate=True
+        )
+    except (ValueError, UnicodeEncodeError) as exc:
+        raise RuntimeError('CHAT_ENCRYPTION_KEY must be valid URL-safe Base64.') from exc
+    if len(CHAT_ENCRYPTION_KEY) != 32:
+        raise RuntimeError('CHAT_ENCRYPTION_KEY must decode to exactly 32 bytes.')
+elif DEBUG:
+    CHAT_ENCRYPTION_KEY = hashlib.sha256(SECRET_KEY.encode('utf-8')).digest()
+else:
+    raise RuntimeError('CHAT_ENCRYPTION_KEY must be set when DEBUG is False.')
+
 ALLOWED_HOSTS = [
     h.strip()
     for h in os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1,[::1]').split(',')
@@ -44,9 +62,22 @@ LOGIN_LOCKOUT_SECONDS = 300
 CSRF_FAILURE_VIEW = 'chat.api.errors.csrf_failure'
 
 CSRF_TRUSTED_ORIGINS = [
-    'http://localhost:5173', 'http://127.0.0.1:5173',
-    'http://localhost:18080', 'http://127.0.0.1:18080',
+    o.strip()
+    for o in os.environ.get(
+        'DJANGO_CSRF_TRUSTED_ORIGINS',
+        'http://localhost:5173,http://127.0.0.1:5173,http://localhost:18080,http://127.0.0.1:18080',
+    ).split(',')
+    if o.strip()
 ]
+
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
+SESSION_COOKIE_SAMESITE = os.environ.get('DJANGO_COOKIE_SAMESITE', 'Lax')
+CSRF_COOKIE_SAMESITE = SESSION_COOKIE_SAMESITE
+SESSION_COOKIE_DOMAIN = os.environ.get('DJANGO_COOKIE_DOMAIN') or None
+CSRF_COOKIE_DOMAIN = SESSION_COOKIE_DOMAIN
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 # Application definition
 
@@ -92,8 +123,17 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'config.wsgi.application'
 ASGI_APPLICATION = 'config.asgi.application'
-# Development only; use Redis for multiple server processes.
-CHANNEL_LAYERS = {'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}}
+_redis_url = os.environ.get('REDIS_URL', '').strip()
+if _redis_url:
+    CHANNEL_LAYERS = {
+        'default': {
+            'BACKEND': 'channels_redis.core.RedisChannelLayer',
+            'CONFIG': {'hosts': [_redis_url]},
+        }
+    }
+else:
+    # Development only; set REDIS_URL for multiple server processes.
+    CHANNEL_LAYERS = {'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}}
 
 
 # Database
@@ -101,8 +141,34 @@ CHANNEL_LAYERS = {'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}
 
 MIGRATION_MODULES = {'chat': 'chat.database.migrations'}
 
+
+def _database_from_url(url: str) -> dict:
+    parsed = urlparse(url)
+    if parsed.scheme not in ('postgres', 'postgresql'):
+        raise RuntimeError('DATABASE_URL must use postgres:// or postgresql://.')
+    options = {k: v[-1] for k, v in parse_qs(parsed.query).items() if v}
+    if not DEBUG and 'sslmode' not in options:
+        options['sslmode'] = 'require'
+    cfg = {
+        'ENGINE': 'django.db.backends.postgresql',
+        'NAME': unquote(parsed.path.lstrip('/')),
+        'USER': unquote(parsed.username or ''),
+        'PASSWORD': unquote(parsed.password or ''),
+        'HOST': parsed.hostname or '',
+        'PORT': str(parsed.port or 5432),
+        'CONN_MAX_AGE': int(os.environ.get('DJANGO_DB_CONN_MAX_AGE', '60')),
+        'CONN_HEALTH_CHECKS': True,
+    }
+    if options:
+        cfg['OPTIONS'] = options
+    return cfg
+
+
+_database_url = os.environ.get('DATABASE_URL', '').strip()
 DATABASES = {
-    'default': {
+    'default': _database_from_url(_database_url)
+    if _database_url
+    else {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': BASE_DIR / 'db.sqlite3',
     }
@@ -149,3 +215,11 @@ STATIC_URL = 'static/'
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+REST_FRAMEWORK = {
+    'DEFAULT_RENDERER_CLASSES': (
+        ['rest_framework.renderers.JSONRenderer', 'rest_framework.renderers.BrowsableAPIRenderer']
+        if DEBUG
+        else ['rest_framework.renderers.JSONRenderer']
+    ),
+}

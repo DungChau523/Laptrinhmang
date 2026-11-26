@@ -5,8 +5,11 @@ def list_for_member(user):
     return Room.objects.filter(members=user).select_related('owner').prefetch_related('members')
 
 
-def find_for_member(user, room_id):
-    return list_for_member(user).filter(pk=room_id).first()
+def find_for_member(user, room_id, *, with_members=False):
+    qs = Room.objects.filter(members=user, pk=room_id)
+    if with_members:
+        qs = qs.select_related('owner').prefetch_related('members')
+    return qs.first()
 
 
 def create(*, owner, name):

@@ -7,8 +7,8 @@ def list_rooms(user):
     return rooms.list_for_member(user)
 
 
-def get_member_room(user, room_id):
-    room = rooms.find_for_member(user, room_id)
+def get_member_room(user, room_id, *, with_members=False):
+    room = rooms.find_for_member(user, room_id, with_members=with_members)
     if room is None:
         raise RoomNotFound()
     return room

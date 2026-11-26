@@ -23,7 +23,9 @@ def rooms(request):
 @permission_classes([IsAuthenticated])
 @service_errors
 def members(request, room):
-    chat_room = room_service.get_member_room(request.user, room)
+    chat_room = room_service.get_member_room(
+        request.user, room, with_members=(request.method == 'GET')
+    )
     if request.method == 'GET':
         return Response(RoomSerializer(chat_room).data)
     # Check permission before validating the payload, as in the original API.
@@ -38,5 +40,25 @@ def members(request, room):
 @permission_classes([IsAuthenticated])
 @service_errors
 def history(request, room):
-    messages = message_service.history(request.user, room)
+    before_id = None
+    raw_before = request.query_params.get('before_id')
+    if raw_before is not None:
+        try:
+            before_id = int(raw_before)
+        except ValueError:
+            before_id = 0
+        if before_id <= 0:
+            return Response({'error': 'Tham số before_id không hợp lệ.'}, status=400)
+
+    limit = 100
+    raw_limit = request.query_params.get('limit')
+    if raw_limit is not None:
+        try:
+            limit = int(raw_limit)
+        except ValueError:
+            limit = 0
+        if not 1 <= limit <= 100:
+            return Response({'error': 'Tham số limit phải từ 1 đến 100.'}, status=400)
+
+    messages = message_service.history(request.user, room, limit=limit, before_id=before_id)
     return Response(MessageSerializer(messages, many=True).data)
