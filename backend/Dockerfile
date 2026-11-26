@@ -7,4 +7,4 @@ COPY . .
 RUN useradd --create-home app
 USER app
 EXPOSE 8000
-CMD ["sh", "-c", "exec daphne -b 0.0.0.0 -p ${PORT:-8000} config.asgi:application"]
+CMD ["sh", "-c", "if [ \"$RUN_MIGRATIONS\" = \"1\" ]; then python manage.py migrate --noinput; fi; exec daphne -b 0.0.0.0 -p ${PORT:-8000} config.asgi:application"]

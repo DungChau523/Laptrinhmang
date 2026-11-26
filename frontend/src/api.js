@@ -14,8 +14,8 @@ export class ApiError extends Error {
   }
 }
 
-const API_BASE = (import.meta.env?.VITE_API_BASE || '').replace(/\/$/, '')
-const WS_BASE = (import.meta.env?.VITE_WS_BASE || '').replace(/\/$/, '')
+const API_BASE = (import.meta.env?.VITE_API_BASE || '').trim().replace(/\/+$/, '').replace(/\/api$/, '')
+const WS_BASE = (import.meta.env?.VITE_WS_BASE || '').trim().replace(/\/+$/, '')
 let memoryCsrf = ''
 
 export function wsUrl(path) {

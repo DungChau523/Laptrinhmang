@@ -14,6 +14,7 @@ import base64
 import hashlib
 import os
 from pathlib import Path
+import ssl
 from urllib.parse import parse_qs, unquote, urlparse
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -154,24 +155,37 @@ MIGRATION_MODULES = {'chat': 'chat.database.migrations'}
 
 def _database_from_url(url: str) -> dict:
     parsed = urlparse(url)
-    if parsed.scheme not in ('postgres', 'postgresql'):
-        raise RuntimeError('DATABASE_URL must use postgres:// or postgresql://.')
-    options = {k: v[-1] for k, v in parse_qs(parsed.query).items() if v}
-    if not DEBUG and 'sslmode' not in options:
-        options['sslmode'] = 'require'
-    cfg = {
-        'ENGINE': 'django.db.backends.postgresql',
+    query = {k: v[-1] for k, v in parse_qs(parsed.query).items() if v}
+    common = {
         'NAME': unquote(parsed.path.lstrip('/')),
         'USER': unquote(parsed.username or ''),
         'PASSWORD': unquote(parsed.password or ''),
         'HOST': parsed.hostname or '',
-        'PORT': str(parsed.port or 5432),
         'CONN_MAX_AGE': int(os.environ.get('DJANGO_DB_CONN_MAX_AGE', '60')),
         'CONN_HEALTH_CHECKS': True,
     }
-    if options:
-        cfg['OPTIONS'] = options
-    return cfg
+    if parsed.scheme in ('postgres', 'postgresql'):
+        if not DEBUG and 'sslmode' not in query:
+            query['sslmode'] = 'require'
+        cfg = {**common, 'ENGINE': 'django.db.backends.postgresql', 'PORT': str(parsed.port or 5432)}
+        if query:
+            cfg['OPTIONS'] = query
+        return cfg
+    if parsed.scheme in ('mysql', 'mariadb'):
+        ssl_mode = (query.pop('ssl-mode', None) or query.pop('sslmode', None) or query.pop('ssl', None) or '').lower()
+        options = {
+            'charset': query.pop('charset', 'utf8mb4'),
+            'init_command': "SET sql_mode='STRICT_TRANS_TABLES'",
+        }
+        if ssl_mode in ('verify-ca', 'verify_ca', 'verify-full', 'verify_identity'):
+            options['ssl'] = ssl.create_default_context()
+        elif ssl_mode not in ('disable', 'disabled', 'false', '0') and (ssl_mode or not DEBUG):
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            options['ssl'] = ctx
+        return {**common, 'ENGINE': 'django.db.backends.mysql', 'PORT': str(parsed.port or 3306), 'OPTIONS': options}
+    raise RuntimeError('DATABASE_URL must use postgres://, postgresql://, or mysql://.')
 
 
 _database_url = os.environ.get('DATABASE_URL', '').strip()

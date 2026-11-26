@@ -303,7 +303,38 @@ class CryptoAndOptimizationTests(TransactionTestCase):
             self.assertEqual(ns['SESSION_COOKIE_SAMESITE'], 'None')
             self.assertEqual(ns['SESSION_COOKIE_DOMAIN'], '.example.com')
 
-        with patch.dict(os.environ, {'DJANGO_DEBUG': 'True', 'DATABASE_URL': 'mysql://u:p@h/db'}, clear=True):
+        with patch.dict(
+            os.environ,
+            {
+                'DJANGO_DEBUG': 'False',
+                'DJANGO_SECRET_KEY': 'prod-secret',
+                'CHAT_ENCRYPTION_KEY': valid_key,
+                'DATABASE_URL': 'mysql://root:p%40ss@mysql.example.com/chatdb?ssl-mode=REQUIRED',
+            },
+            clear=True,
+        ):
+            ns = runpy.run_path(settings_path)
+            db = ns['DATABASES']['default']
+            self.assertEqual(db['ENGINE'], 'django.db.backends.mysql')
+            self.assertEqual(db['NAME'], 'chatdb')
+            self.assertEqual(db['USER'], 'root')
+            self.assertEqual(db['PASSWORD'], 'p@ss')
+            self.assertEqual(db['HOST'], 'mysql.example.com')
+            self.assertEqual(db['PORT'], '3306')
+            self.assertEqual(db['OPTIONS']['charset'], 'utf8mb4')
+            self.assertIn('ssl', db['OPTIONS'])
+
+        with patch.dict(
+            os.environ,
+            {'DJANGO_DEBUG': 'True', 'DATABASE_URL': 'mysql://root:pw@127.0.0.1:3307/chatdb?ssl-mode=DISABLED'},
+            clear=True,
+        ):
+            ns = runpy.run_path(settings_path)
+            db = ns['DATABASES']['default']
+            self.assertEqual(db['PORT'], '3307')
+            self.assertNotIn('ssl', db['OPTIONS'])
+
+        with patch.dict(os.environ, {'DJANGO_DEBUG': 'True', 'DATABASE_URL': 'oracle://u:p@h/db'}, clear=True):
             with self.assertRaises(RuntimeError):
                 runpy.run_path(settings_path)
 
