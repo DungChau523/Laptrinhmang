@@ -61,14 +61,23 @@ LOGIN_FAILURE_LIMIT = 5
 LOGIN_LOCKOUT_SECONDS = 300
 CSRF_FAILURE_VIEW = 'chat.api.errors.csrf_failure'
 
-CSRF_TRUSTED_ORIGINS = [
-    o.strip()
-    for o in os.environ.get(
-        'DJANGO_CSRF_TRUSTED_ORIGINS',
-        'http://localhost:5173,http://127.0.0.1:5173,http://localhost:18080,http://127.0.0.1:18080',
-    ).split(',')
+CORS_ALLOWED_ORIGINS = [
+    o.strip().rstrip('/')
+    for o in os.environ.get('DJANGO_CORS_ORIGINS', '').split(',')
     if o.strip()
 ]
+
+CSRF_TRUSTED_ORIGINS = list(dict.fromkeys([
+    *[
+        o.strip().rstrip('/')
+        for o in os.environ.get(
+            'DJANGO_CSRF_TRUSTED_ORIGINS',
+            'http://localhost:5173,http://127.0.0.1:5173,http://localhost:18080,http://127.0.0.1:18080',
+        ).split(',')
+        if o.strip()
+    ],
+    *CORS_ALLOWED_ORIGINS,
+]))
 
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
@@ -95,6 +104,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    'config.cors.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',

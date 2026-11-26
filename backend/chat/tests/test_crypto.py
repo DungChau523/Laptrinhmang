@@ -322,3 +322,17 @@ class CryptoAndOptimizationTests(TransactionTestCase):
         throttle_db.record_failure('active-bucket', limit=5, seconds=300)
         self.assertFalse(LoginThrottle.objects.filter(key='expired-bucket').exists())
         self.assertEqual(LoginThrottle.objects.get(key='active-bucket').failures, 1)
+
+    @override_settings(CORS_ALLOWED_ORIGINS=['https://pulsechat.vercel.app'])
+    def test_cors_middleware_preflight_and_allowlist(self):
+        client = Client()
+        preflight = client.options('/api/auth/session/', HTTP_ORIGIN='https://pulsechat.vercel.app')
+        self.assertEqual(preflight.status_code, 204)
+        self.assertEqual(preflight['Access-Control-Allow-Origin'], 'https://pulsechat.vercel.app')
+        self.assertEqual(preflight['Access-Control-Allow-Credentials'], 'true')
+
+        ok = client.get('/api/health/', HTTP_ORIGIN='https://pulsechat.vercel.app')
+        self.assertEqual(ok['Access-Control-Allow-Origin'], 'https://pulsechat.vercel.app')
+
+        denied = client.get('/api/health/', HTTP_ORIGIN='https://evil.example')
+        self.assertNotIn('Access-Control-Allow-Origin', denied)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api } from './api'
+import { api, wsUrl } from './api'
 import AdminConsole from './AdminConsole'
 import AuthForm from './AuthForm'
 import { createChatConnection, mergeMessages } from './chatConnection'
@@ -54,7 +54,7 @@ function ChatRoom({ room, user, compact, onBack, onUpdated, connectionRef, onExp
   useEffect(() => {
     shouldScroll.current = true
     const connection = createChatConnection({
-      url: `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws/chat/${room.id}/`,
+      url: wsUrl(`/ws/chat/${room.id}/`),
       loadHistory: signal => api(`/rooms/${room.id}/messages/?limit=50`, { signal }),
       onStatus: setStatus,
       onError: setError,
