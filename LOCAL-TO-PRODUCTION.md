@@ -83,7 +83,7 @@ Database PostgreSQL mới ban đầu trống. File `backend/db.sqlite3` cũ vẫ
 docker compose restart backend
 ```
 
-App hiện chưa tự reconnect: sau khi restart backend, chọn Rời phòng rồi vào lại, hoặc refresh.
+App tự động kết nối lại bằng cơ chế exponential backoff (kèm nút "Kết nối lại" thủ công) và tự tải bù lịch sử tin nhắn sau khi backend khởi động lại.
 
 Kiểm tra lưu trữ qua lần dừng toàn bộ:
 
@@ -111,7 +111,7 @@ docker compose exec redis redis-cli ping
 docker compose exec postgres psql -U chat -d chat -c 'SELECT id, room, username, content FROM chat_message ORDER BY id DESC LIMIT 10;'
 ```
 
-Kỳ vọng: Django không báo lỗi, 17 tests backend đạt, Redis trả PONG, câu SELECT hiển thị tin đã gửi. Frontend có thêm 11 tests chạy bằng `npm test` tại thư mục frontend.
+Kỳ vọng: Django không báo lỗi, 34 tests backend đạt, Redis trả PONG, câu SELECT hiển thị tin đã gửi. Frontend có thêm 14 tests chạy bằng `npm test` tại thư mục frontend.
 Tests dùng database tạm `test_chat`, không xóa tin trong database `chat`. Chạy bộ tests khi bạn không đang demo, vì tests dùng chung Redis local.
 Tài khoản database local có quyền tạo database để Django chạy tests; production cần tài khoản với quyền hạn phù hợp hơn.
 
@@ -163,7 +163,7 @@ Trên production cần lịch backup, bản sao ngoài VPS và kiểm tra restor
 | relation chat_message does not exist | Chạy migrate ở bước 3. |
 | Lỗi database password sau khi đổi Compose | Biến POSTGRES_PASSWORD chỉ đặt mật khẩu lúc tạo database lần đầu. Đổi trong file không đổi mật khẩu của volume đã có. Không xóa volume để sửa nếu còn dữ liệu cần giữ. |
 | 502 Bad Gateway | Xem logs backend/web, kiểm tra backend healthy. Sau khi tạo lại backend có thể đợi khoảng 10 giây để Nginx cập nhật DNS. |
-| WebSocket mất kết nối | Kiểm tra logs, vào lại phòng; hiện chưa có reconnect tự động. |
+| WebSocket mất kết nối | Client tự động kết nối lại (exponential backoff) và đồng bộ lịch sử; nếu quá số lần thử tối đa, bấm nút "Kết nối lại" hoặc xem logs backend. |
 | Dữ liệu khác bản chạy venv | Hai môi trường dùng hai database độc lập: PostgreSQL trong Docker và SQLite trên Windows. |
 
 ## 9. Khi nào chuyển sang production?

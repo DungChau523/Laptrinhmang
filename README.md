@@ -1,6 +1,6 @@
 # PulseChat — Realtime Messenger (Django + React)
 
-Django REST Framework + Async Channels/Daphne, React/Vite (giao diện **PulseChat** + **AdminSF Console**). Hỗ trợ đăng ký/đăng nhập (CSRF + rate limit), tạo phòng, thêm thành viên bằng username, mã hóa tin nhắn **AES-256-GCM** khi lưu trữ và chat realtime chỉ dành cho thành viên.
+Django REST Framework + Async Channels/Daphne, React/Vite (giao diện **PulseChat** + **AdminSF Console**). Hỗ trợ đăng ký/đăng nhập (Session Cookie + CSRF), kết bạn & chat riêng 1-1, tạo phòng nhóm, thêm thành viên bằng username, trạng thái trực tuyến realtime, tự động kết nối lại kèm tải bù lịch sử, thông báo tin nhắn mới, mã hóa tin nhắn **AES-256-GCM** khi lưu trữ và chat realtime chỉ dành cho thành viên.
 
 [Hướng dẫn Docker local → production](LOCAL-TO-PRODUCTION.md): PostgreSQL + Redis + Nginx, cổng 18080. Cách chạy từ source bên dưới dùng SQLite và `InMemoryChannelLayer` (hoặc tự chuyển sang PostgreSQL/Redis khi đặt `DATABASE_URL` và `REDIS_URL`).
 
@@ -131,15 +131,23 @@ Ví dụ gửi tin: `api/consumers.py` → `service/messages.py:send_message` �
 | Endpoint | Chức năng |
 | --- | --- |
 | GET /api/health/ | Kiểm tra HTTP |
+| GET /api/presence/ | Danh sách username đang trực tuyến |
 | GET /api/auth/session/ | Người đăng nhập và khởi tạo CSRF cookie |
 | POST /api/auth/register/ | username, email, password, confirmPassword (vẫn nhận password1/password2 làm alias) |
 | POST /api/auth/login/ | username, password |
-| POST /api/auth/logout/ | Đăng xuất |
-| GET /api/rooms/ | Chỉ liệt kê phòng mình tham gia |
-| POST /api/rooms/ | Tạo phòng với name (1–80 ký tự sau trim) |
+| POST /api/auth/logout/ | Đăng xuất và thu hồi toàn bộ kết nối WebSocket của phiên |
+| GET /api/friends/ | Danh sách bạn bè (kèm trạng thái `online` & `dm_room_id`), lời mời đến và lời mời đã gửi |
+| POST /api/friends/requests/ | Gửi lời mời kết bạn theo username (tự chấp nhận nếu hai bên cùng gửi) |
+| POST /api/friends/requests/{id}/accept/ | Chấp nhận lời mời kết bạn |
+| POST /api/friends/requests/{id}/reject/ | Từ chối hoặc hủy lời mời kết bạn |
+| POST /api/friends/{id}/remove/ | Hủy kết bạn |
+| POST /api/direct/ | Mở hoặc tạo phòng nhắn tin riêng 1-1 duy nhất với một username |
+| GET /api/rooms/ | Chỉ liệt kê phòng và cuộc trò chuyện 1-1 mình tham gia |
+| POST /api/rooms/ | Tạo phòng nhóm với name (1–80 ký tự sau trim) |
 | GET /api/rooms/{uuid}/members/ | Thông tin phòng và danh sách username |
 | POST /api/rooms/{uuid}/members/ | Chủ phòng thêm username |
 | GET /api/rooms/{uuid}/messages/ | Tối đa 100 tin gần nhất (cũ đến mới); hỗ trợ `?before_id=<id>&limit=<1..100>` |
+| /ws/presence/ | WebSocket (async) theo dõi trạng thái trực tuyến (`presence_snapshot`, `presence_update`) và nhận thông báo tin nhắn mới (`message_notify`) |
 | /ws/chat/{uuid}/ | WebSocket (async) với session cookie của thành viên |
 
 Mọi POST phải có CSRF token hợp lệ. WebSocket gửi `{"content":"Xin chào!"}`; trả id, room, username, content, created_at hoặc error (chuỗi tiếng Việt thống nhất).
@@ -156,7 +164,7 @@ Cấu hình hỗ trợ qua biến môi trường: `DJANGO_DEBUG`, `DJANGO_SECRET
 - Tạo khóa 256-bit mới trên PowerShell: `.\venv\Scripts\python.exe -c "import os, base64; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"`.
 
 Đăng ký: username 3–40 ký tự `[a-zA-Z0-9_-]`, email hợp lệ, mật khẩu ít nhất 8 ký tự và đạt `AUTH_PASSWORD_VALIDATORS`. Trùng username/email trả 409; đăng ký thành công trả 201 và đăng nhập ngay.
-Đăng nhập: sai tài khoản/mật khẩu trả chung 401; tài khoản vô hiệu hóa với mật khẩu đúng trả 403; thiếu/sai CSRF trả JSON 403. Sau 5 lần xác thực sai cho cùng địa chỉ kết nối backend + username trong cửa sổ 5 phút, trả 429 kèm Retry-After và khóa 5 phút kể từ lần thứ 5. Thành công xóa bộ đếm; hết hạn cho thử lại. Backend dùng REMOTE_ADDR, không tin X-Forwarded-For từ client; sau proxy, nhiều người có thể chia sẻ địa chỉ, nhưng bucket vẫn tách theo username. Production cần cấu hình proxy tin cậy/rate limit bổ sung phù hợp.
+Đăng nhập: sai tài khoản/mật khẩu trả chung 401; tài khoản vô hiệu hóa với mật khẩu đúng trả 403; thiếu/sai CSRF trả JSON 403.
 Để tài khoản cũ không bị khóa ngoài ý muốn, đăng nhập vẫn nhận username/mật khẩu trước thời điểm siết quy tắc đăng ký.
 
 [Đối chiếu các sequence và kiểm thử](docs/SEQUENCE-IMPLEMENTATION.md) · [Toàn bộ Sequence Diagrams (Mermaid)](docs/sequence-diagram.md).
@@ -184,5 +192,5 @@ Oxlint native bị Windows Application Control chặn trên máy hiện tại; k
 
 ## Giới hạn development
 
-Chưa có tự reconnect, tải bù tin nhắn sau mất mạng, giới hạn tốc độ gửi tin nhắn WebSocket, upload tệp đính kèm, reset password hay quản lý/xóa thành viên. Đã có rate limit đăng nhập và phân trang lịch sử (`?before_id` & `?limit`).
-In-memory chỉ dành cho một tiến trình development. Docker dùng Redis và PostgreSQL nhưng vẫn là cấu hình local (DEBUG=True, secrets demo, HTTP). Trước production cần cấu hình secrets, HTTPS/WSS, host/origin, backup và giám sát riêng.
+Đã hỗ trợ trạng thái trực tuyến realtime (`/ws/presence/`), thông báo tin nhắn mới (unread badge, toast, âm thanh & Browser Notification), tự động kết nối lại (exponential backoff + sự kiện `online` của trình duyệt) kèm tải bù tin nhắn bị lỡ, và phân trang lịch sử (`?before_id` & `?limit`). Chưa có giới hạn tốc độ gửi tin nhắn WebSocket, upload tệp đính kèm, reset password hay quản lý/xóa thành viên.
+In-memory channel layer và presence theo tiến trình chỉ dành cho một worker. Docker dùng Redis và PostgreSQL nhưng vẫn là cấu hình local (DEBUG=True, secrets demo, HTTP). Trước production đa worker cần cấu hình secrets, HTTPS/WSS, host/origin, chuyển bảng presence sang Redis, backup và giám sát riêng.

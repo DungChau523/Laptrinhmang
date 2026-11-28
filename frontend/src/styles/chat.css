@@ -553,6 +553,44 @@
   margin-top: 4px;
 }
 
+.member-count-pill {
+  display: inline-flex;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  color: var(--pc-muted);
+  background: var(--pc-soft);
+  font-size: 10px;
+  font-weight: 700;
+}
+.status-online { color: var(--pc-green); font-weight: 600; }
+.status-offline { color: var(--pc-muted); }
+.connection-status--warn { color: #b45309; background: #fef3c7; }
+.notification-toast {
+  position: fixed;
+  top: 76px;
+  right: 20px;
+  z-index: 40;
+  display: flex;
+  max-width: 340px;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border: 1px solid #dcd8ff;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 12px 30px rgba(32, 28, 72, 0.14);
+  text-align: left;
+  cursor: pointer;
+}
+.notification-toast__body { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
+.notification-toast__body strong { font-size: 13px; color: var(--pc-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notification-toast__body small { font-size: 12px; color: var(--pc-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 @media (max-width: 1160px) {
   .messenger-body { grid-template-columns: 64px minmax(240px, 286px) minmax(0, 1fr); }
   .details-panel { display: none; }

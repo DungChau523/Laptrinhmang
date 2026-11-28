@@ -37,3 +37,11 @@ def has_member(room, user):
 
 def add_member(room, user):
     room.members.add(user)
+
+
+def list_member_ids(room_id):
+    return [
+        member_id
+        for member_id in Room.objects.filter(pk=room_id).values_list('members__id', flat=True)
+        if member_id is not None
+    ]

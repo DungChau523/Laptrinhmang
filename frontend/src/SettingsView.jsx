@@ -3,6 +3,7 @@ import { Avatar } from './components/Avatar'
 import { Brand } from './components/Brand'
 import { Icon } from './components/Icon'
 import { Toggle } from './components/Toggle'
+import { requestNotificationPermission } from './notifications'
 
 export const DEFAULT_PREFS = {
   displayName: '',
@@ -43,6 +44,8 @@ export default function SettingsView({
   user,
   profile,
   preferences,
+  online = true,
+  onlineCount = 1,
   onPreferenceChange,
   onEditProfile,
   onReset,
@@ -79,7 +82,10 @@ export default function SettingsView({
           <Brand subtitle={false} />
         </button>
         <div className="app-topbar__right">
-          <span className="connection-status"><i />Đã kết nối mạng nội bộ</span>
+          <span className={`connection-status ${online ? '' : 'connection-status--warn'}`}>
+            <i className={online ? '' : 'dot--warn'} />
+            {online ? `Trực tuyến • ${onlineCount} đang online` : 'Đang kết nối lại...'}
+          </span>
           <button type="button" className="topbar-profile-btn" onClick={onEditProfile} title="Hồ sơ cá nhân">
             <Avatar initials={profile.initials} imageUrl={profile.avatarUrl} size="sm" />
             <span>{profile.displayName}</span>
@@ -206,7 +212,10 @@ export default function SettingsView({
                 </div>
                 <Toggle
                   checked={preferences.desktopNotifications}
-                  onChange={value => onPreferenceChange('desktopNotifications', value)}
+                  onChange={value => {
+                    if (value) requestNotificationPermission()
+                    onPreferenceChange('desktopNotifications', value)
+                  }}
                   label="Thông báo trên màn hình"
                 />
               </article>

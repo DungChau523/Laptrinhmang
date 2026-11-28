@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { validateAuth } from '../src/authValidation.js'
-import { createChatConnection, mergeMessages } from '../src/chatConnection.js'
+import { createChatConnection, createPresenceConnection, mergeMessages } from '../src/chatConnection.js'
 
 const valid = { username: 'alice', email: 'alice@example.com', password: 'Forest-839!', confirmPassword: 'Forest-839!' }
 test('registration validates required fields, username, email and passwords', () => {
@@ -129,5 +129,171 @@ test('draft clears only on confirmation from the sending socket', async () => {
   ws.message({ ...msg(2), is_own: true })
   assert.equal(state.sending, false)
   assert.equal(state.sent, 1)
+})
+
+function createFakeScheduler() {
+  const tasks = []
+  let nextId = 1
+  return {
+    tasks,
+    setTimeoutImpl(fn, delay) {
+      const task = { id: nextId++, fn, delay, cancelled: false }
+      tasks.push(task)
+      return task.id
+    },
+    clearTimeoutImpl(id) {
+      const task = tasks.find(t => t.id === id)
+      if (task) task.cancelled = true
+    },
+    runNext() {
+      const task = tasks.find(t => !t.cancelled && !t.ran)
+      assert.ok(task, 'Expected a scheduled reconnect timer')
+      task.ran = true
+      task.fn()
+      return task
+    },
+    pendingCount() {
+      return tasks.filter(t => !t.cancelled && !t.ran).length
+    },
+  }
+}
+
+test('auto-reconnects with exponential backoff and backfills missed history', async () => {
+  const scheduler = createFakeScheduler()
+  const sockets = []
+  class TrackedSocket extends FakeSocket {
+    constructor() { super(); sockets.push(this) }
+  }
+  let fetchCount = 0
+  const state = { messages: [], statuses: [], errors: [] }
+  const conn = createChatConnection({
+    url: 'ws://localhost/ws/chat/test/',
+    WebSocketImpl: TrackedSocket,
+    reconnectDelayMs: 1000,
+    maxReconnectDelayMs: 4000,
+    setTimeoutImpl: scheduler.setTimeoutImpl,
+    clearTimeoutImpl: scheduler.clearTimeoutImpl,
+    loadHistory: async () => (++fetchCount === 1 ? [msg(1)] : [msg(1), msg(2), msg(3)]),
+    onHistory: history => { state.messages = mergeMessages(state.messages, history) },
+    onMessage: message => { state.messages = mergeMessages(state.messages, [message]) },
+    onStatus: status => state.statuses.push(status),
+    onError: error => state.errors.push(error),
+  })
+
+  await sockets[0].open()
+  assert.deepEqual(state.messages.map(m => m.id), [1])
+
+  // First drop -> 1000ms backoff
+  sockets[0].onclose({ code: 1006 })
+  assert.match(state.statuses.at(-1), /tự động kết nối lại/)
+  const firstRetry = scheduler.runNext()
+  assert.equal(firstRetry.delay, 1000)
+  assert.equal(sockets.length, 2)
+
+  // Second drop before opening -> 2000ms backoff
+  sockets[1].onclose({ code: 1006 })
+  const secondRetry = scheduler.runNext()
+  assert.equal(secondRetry.delay, 2000)
+  assert.equal(sockets.length, 3)
+
+  // Reconnect succeeds -> reloads missed history and merges cleanly
+  await sockets[2].open()
+  assert.equal(state.statuses.at(-1), 'Đã kết nối')
+  assert.deepEqual(state.messages.map(m => m.id), [1, 2, 3])
+  conn.close()
+})
+
+test('auto-reconnect stops on 4401/4403/manual close and reacts immediately to online event', async () => {
+  const scheduler = createFakeScheduler()
+  const sockets = []
+  class TrackedSocket extends FakeSocket {
+    constructor() { super(); sockets.push(this) }
+  }
+  const listeners = new Map()
+  const fakeWindow = {
+    addEventListener(name, fn) { listeners.set(name, fn) },
+    removeEventListener(name) { listeners.delete(name) },
+  }
+  const state = { expired: 0, statuses: [] }
+  const conn = createChatConnection({
+    url: 'ws://localhost/ws/chat/test/',
+    WebSocketImpl: TrackedSocket,
+    windowImpl: fakeWindow,
+    setTimeoutImpl: scheduler.setTimeoutImpl,
+    clearTimeoutImpl: scheduler.clearTimeoutImpl,
+    loadHistory: async () => [],
+    onHistory: () => {},
+    onMessage: () => {},
+    onStatus: s => state.statuses.push(s),
+    onError: () => {},
+    onExpired: () => state.expired++,
+  })
+
+  await sockets[0].open()
+  sockets[0].readyState = 3
+  sockets[0].onclose({ code: 1006 })
+  assert.equal(scheduler.pendingCount(), 1)
+
+  // Browser 'online' event triggers immediate reconnect and cancels backoff timer
+  listeners.get('online')()
+  assert.equal(scheduler.pendingCount(), 0)
+  assert.equal(sockets.length, 2)
+
+  // 4403 forbidden stops reconnect completely
+  sockets[1].onclose({ code: 4403 })
+  assert.equal(scheduler.pendingCount(), 0)
+
+  // Manual reconnect() opens a fresh socket
+  conn.reconnect()
+  assert.equal(sockets.length, 3)
+  sockets[2].onclose({ code: 4401 })
+  assert.equal(state.expired, 1)
+  assert.equal(scheduler.pendingCount(), 0)
+  conn.close()
+  assert.equal(listeners.has('online'), false)
+})
+
+test('createPresenceConnection tracks snapshot, online updates, notifications, and reconnects', () => {
+  const scheduler = createFakeScheduler()
+  const sockets = []
+  class TrackedSocket extends FakeSocket {
+    constructor() { super(); sockets.push(this) }
+  }
+  const state = { online: new Set(), notices: [], connected: [], expired: 0 }
+  const presence = createPresenceConnection({
+    url: 'ws://localhost/ws/presence/',
+    WebSocketImpl: TrackedSocket,
+    setTimeoutImpl: scheduler.setTimeoutImpl,
+    clearTimeoutImpl: scheduler.clearTimeoutImpl,
+    onSnapshot: list => { state.online = new Set(list) },
+    onPresenceUpdate: (u, on) => { on ? state.online.add(u) : state.online.delete(u) },
+    onMessageNotify: message => state.notices.push(message),
+    onStatus: ok => state.connected.push(ok),
+    onExpired: () => state.expired++,
+  })
+
+  sockets[0].open()
+  assert.equal(state.connected.at(-1), true)
+  sockets[0].message({ type: 'presence_snapshot', online: ['alice', 'binh'] })
+  assert.deepEqual([...state.online].sort(), ['alice', 'binh'])
+
+  sockets[0].message({ type: 'presence_update', username: 'binh', online: false })
+  assert.deepEqual([...state.online], ['alice'])
+
+  sockets[0].message({ type: 'message_notify', message: { ...msg(9), room: 'room-uuid' } })
+  assert.equal(state.notices.length, 1)
+  assert.equal(state.notices[0].room, 'room-uuid')
+
+  // Unexpected close triggers auto-reconnect
+  sockets[0].onclose({ code: 1006 })
+  assert.equal(state.connected.at(-1), false)
+  scheduler.runNext()
+  assert.equal(sockets.length, 2)
+
+  // 4401 triggers expired and stops reconnecting
+  sockets[1].onclose({ code: 4401 })
+  assert.equal(state.expired, 1)
+  assert.equal(scheduler.pendingCount(), 0)
+  presence.close()
 })
 

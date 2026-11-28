@@ -3,6 +3,7 @@ from chat.database import friends as friends_db
 from chat.database import rooms as rooms_db
 from chat.database import users
 from chat.database.models import Friendship
+from . import presence
 from .errors import InvalidOperation, PermissionDenied, UserNotFound
 
 
@@ -19,6 +20,7 @@ def list_relationships(user):
             friends.append({
                 'id': row.pk,
                 'username': other.username,
+                'online': presence.is_online(other.username),
                 'since': row.updated_at.isoformat(),
                 'dm_room_id': dm_map.get(row.pair_key),
             })

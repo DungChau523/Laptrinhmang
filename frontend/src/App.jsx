@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, wsUrl } from './api'
 import AdminConsole from './AdminConsole'
 import AuthForm from './AuthForm'
-import { createChatConnection, mergeMessages } from './chatConnection'
+import { createChatConnection, createPresenceConnection, mergeMessages } from './chatConnection'
 import { Avatar } from './components/Avatar'
 import { Brand } from './components/Brand'
 import { AvatarPickerDialog, ProfileDialog, ResetDialog } from './components/Dialogs'
 import { Icon } from './components/Icon'
+import { playNotificationSound, showDesktopNotification } from './notifications'
 import SettingsView, { DEFAULT_PREFS, loadPrefs, savePrefs } from './SettingsView'
 
 const AVATAR_COLORS = ['violet', 'blue', 'teal', 'orange']
@@ -52,6 +53,7 @@ function getRoomDisplayName(room, currentUsername) {
 function ChatPanel({
   room,
   user,
+  onlineUsers,
   friendsData,
   detailsOpen,
   onToggleDetails,
@@ -168,20 +170,34 @@ function ChatPanel({
     [messages, q],
   )
   const connected = status === 'Đã kết nối'
+  const peerOnline = room.is_direct && onlineUsers.has(peerUsername)
+  const onlineMemberCount = room.members.filter(member => onlineUsers.has(member)).length
+  const headerOnline = room.is_direct ? peerOnline : onlineMemberCount > 0
 
   return (
     <>
       <section className="chat-panel">
         <header className="chat-header">
-          <Avatar initials={initials(displayName)} color={avatarColor(avatarSeed)} size="md" online={connected} />
+          <Avatar initials={initials(displayName)} color={avatarColor(avatarSeed)} size="md" online={headerOnline} />
           <div className="chat-header__identity">
             <strong>{displayName}</strong>
-            <span className={connected ? '' : 'is-offline'} role="status">
-              <i className={connected ? '' : 'dot--warn'} />
-              {room.is_direct ? `Trò chuyện riêng 1-1 • ${status}` : `${room.members.length} thành viên • ${status}`}
+            <span className={connected && headerOnline ? '' : 'is-offline'} role="status">
+              <i className={connected && headerOnline ? '' : 'dot--warn'} />
+              {room.is_direct
+                ? `${peerOnline ? 'Đang hoạt động' : 'Ngoại tuyến'} • ${connected ? 'Kết nối ổn định' : status}`
+                : `${onlineMemberCount}/${room.members.length} trực tuyến • ${status}`}
             </span>
           </div>
           <div className="chat-header__actions">
+            {!connected && status.startsWith('Mất kết nối') && (
+              <button
+                type="button"
+                className="button button--primary button--sm"
+                onClick={() => socket.current?.reconnect()}
+              >
+                Kết nối lại
+              </button>
+            )}
             {searchOpen && (
               <input
                 className="chat-search-input"
@@ -304,15 +320,18 @@ function ChatPanel({
           <p className="details-subtitle">Truy cập nhanh và kết nối</p>
 
           <div className="details-profile-card">
-            <Avatar initials={initials(displayName)} color={avatarColor(avatarSeed)} size="xl" />
+            <Avatar initials={initials(displayName)} color={avatarColor(avatarSeed)} size="xl" online={headerOnline} />
             <strong>{displayName}</strong>
-            <small>{room.is_direct ? 'Trò chuyện riêng 1-1 • AES-256-GCM' : `${room.members.length} thành viên • AES-256-GCM`}</small>
-            <span><i className={connected ? '' : 'dot--warn'} />{connected ? 'Sẵn sàng' : status}</span>
+            <small>{room.is_direct ? 'Trò chuyện riêng 1-1 • AES-256-GCM' : `${onlineMemberCount}/${room.members.length} trực tuyến • AES-256-GCM`}</small>
+            <span>
+              <i className={connected && headerOnline ? '' : 'dot--warn'} />
+              {room.is_direct ? (peerOnline ? 'Đang hoạt động' : 'Ngoại tuyến') : connected ? 'Sẵn sàng' : status}
+            </span>
           </div>
 
           <div className="details-section">
             <h3>KẾT NỐI</h3>
-            <p className="detail-status"><i className={connected ? '' : 'dot--warn'} />Kết nối nội bộ an toàn</p>
+            <p className="detail-status"><i className={connected ? '' : 'dot--warn'} />{connected ? 'Tự động kết nối lại: Bật' : status}</p>
             <p className="detail-muted">{location.protocol === 'https:' ? 'WSS • TLS' : 'WS • RFC 6455'}</p>
             <p className="latency-row">Mã hóa lưu trữ <strong>AES-256-GCM</strong></p>
           </div>
@@ -344,13 +363,17 @@ function ChatPanel({
             </div>
           ) : (
             <div className="details-section">
-              <h3>THÀNH VIÊN ({room.members.length})</h3>
-              {room.members.map(member => (
+              <h3>THÀNH VIÊN ({onlineMemberCount}/{room.members.length} ONLINE)</h3>
+              {room.members.map(member => {
+                const memberOnline = onlineUsers.has(member)
+                return (
                 <div className="member-row" key={member}>
-                  <Avatar initials={initials(member)} color="soft" size="sm" />
+                  <Avatar initials={initials(member)} color="soft" size="sm" online={memberOnline} />
                   <span>
                     <strong>{member === user.username ? `${member} (Bạn)` : member}</strong>
-                    <small>{member === room.owner ? 'Chủ phòng' : 'Thành viên'}</small>
+                    <small className={memberOnline ? 'status-online' : 'status-offline'}>
+                      {member === room.owner ? 'Chủ phòng' : 'Thành viên'} • {memberOnline ? 'Trực tuyến' : 'Ngoại tuyến'}
+                    </small>
                   </span>
                   {member !== user.username && (
                     <button
@@ -363,7 +386,8 @@ function ChatPanel({
                     </button>
                   )}
                 </div>
-              ))}
+                )
+              })}
 
               {room.owner === user.username ? (
                 <form className="add-member-box" onSubmit={addMember}>
@@ -404,11 +428,37 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [prefs, setPrefs] = useState(() => loadPrefs(user.username))
+  const [onlineUsers, setOnlineUsers] = useState(() => new Set([user.username]))
+  const [presenceConnected, setPresenceConnected] = useState(false)
+  const [unreadCounts, setUnreadCounts] = useState({})
+  const [toast, setToast] = useState(null)
   const [profileOpen, setProfileOpen] = useState(false)
   const [avatarOpen, setAvatarOpen] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
   const revision = useRef(0)
   const connectionRef = useRef(null)
+  const presenceRef = useRef(null)
+  const selectedRef = useRef(null)
+  const roomsRef = useRef([])
+  const prefsRef = useRef(prefs)
+  const toastTimerRef = useRef(null)
+
+  useEffect(() => { selectedRef.current = selected }, [selected])
+  useEffect(() => { roomsRef.current = rooms }, [rooms])
+  useEffect(() => { prefsRef.current = prefs }, [prefs])
+
+  const selectRoom = useCallback(roomId => {
+    setSelected(roomId)
+    setError('')
+    if (roomId) {
+      setUnreadCounts(current => {
+        if (!current[roomId]) return current
+        const next = { ...current }
+        delete next[roomId]
+        return next
+      })
+    }
+  }, [])
 
   useEffect(() => {
     const syncHash = () => {
@@ -450,6 +500,70 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
     return () => { active = false; controller.abort(); clearInterval(interval) }
   }, [])
 
+  useEffect(() => {
+    const presence = createPresenceConnection({
+      url: wsUrl('/ws/presence/'),
+      onStatus: setPresenceConnected,
+      onSnapshot: list => setOnlineUsers(new Set([user.username, ...list])),
+      onPresenceUpdate: (username, isOnline) => {
+        setOnlineUsers(current => {
+          const next = new Set(current)
+          if (isOnline) next.add(username)
+          else next.delete(username)
+          return next
+        })
+      },
+      onMessageNotify: msg => {
+        const isCurrentRoom = selectedRef.current === msg.room
+        const hidden = typeof document !== 'undefined' && document.hidden
+        if (!isCurrentRoom) {
+          setUnreadCounts(current => ({ ...current, [msg.room]: (current[msg.room] || 0) + 1 }))
+        }
+        const currentPrefs = prefsRef.current
+        const knownRoom = roomsRef.current.find(r => r.id === msg.room)
+        if (!knownRoom) {
+          api('/rooms/').then(setRooms).catch(() => {})
+        }
+        const roomLabel = knownRoom ? getRoomDisplayName(knownRoom, user.username) : msg.username
+        const previewText = currentPrefs.messagePreview
+          ? msg.content.slice(0, 90)
+          : 'Bạn có tin nhắn mới'
+
+        if (!isCurrentRoom || hidden) {
+          if (currentPrefs.notificationSound) playNotificationSound()
+          if (currentPrefs.desktopNotifications && hidden) {
+            showDesktopNotification({
+              title: knownRoom && !knownRoom.is_direct ? `${msg.username} • ${roomLabel}` : msg.username,
+              body: previewText,
+              onClick: () => {
+                setView('chat')
+                setSidebarMode('chats')
+                selectRoom(msg.room)
+              },
+            })
+          }
+          if (!isCurrentRoom) {
+            if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+            setToast({
+              id: msg.id,
+              roomId: msg.room,
+              title: knownRoom && !knownRoom.is_direct ? `${msg.username} trong ${roomLabel}` : msg.username,
+              body: previewText,
+            })
+            toastTimerRef.current = setTimeout(() => setToast(null), 5000)
+          }
+        }
+      },
+      onExpired: onLogout,
+    })
+    presenceRef.current = presence
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+      presence.close()
+      if (presenceRef.current === presence) presenceRef.current = null
+    }
+  }, [user.username, onLogout, selectRoom])
+
   const updatePref = useCallback((key, value) => {
     setPrefs(current => {
       const next = { ...current, [key]: value }
@@ -475,7 +589,7 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
       const room = await api('/direct/', { method: 'POST', body: JSON.stringify({ username: clean }) })
       revision.current++
       setRooms(current => [room, ...current.filter(item => item.id !== room.id)])
-      setSelected(room.id)
+      selectRoom(room.id)
       setSidebarMode('chats')
       setCreateOpen(false)
       return room
@@ -576,7 +690,7 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
     setError('')
     try {
       const room = await createRoomByName(value)
-      setSelected(room.id)
+      selectRoom(room.id)
       setCreateOpen(false)
       form.reset()
     } catch (e) {
@@ -595,6 +709,8 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
   async function logout() {
     connectionRef.current?.close()
     connectionRef.current = null
+    presenceRef.current?.close()
+    presenceRef.current = null
     setSelected(null)
     setBusy(true)
     try {
@@ -647,6 +763,8 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
 
   const activeRoom = rooms.find(item => item.id === selected)
   const incomingCount = friendsData.incoming.length
+  const totalUnread = Object.values(unreadCounts).reduce((sum, count) => sum + count, 0)
+  const onlineFriendsCount = friendsData.friends.filter(f => onlineUsers.has(f.username)).length
 
   if (view === 'admin' && user.is_admin) {
     return (
@@ -655,7 +773,7 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
         rooms={rooms}
         onCreateRoom={createRoomByName}
         onAddMember={addMemberToRoom}
-        onOpenRoom={roomId => { setSelected(roomId); backToChat() }}
+        onOpenRoom={roomId => { selectRoom(roomId); backToChat() }}
         onBackToChat={backToChat}
         onLogout={logout}
         initials={initials}
@@ -670,6 +788,8 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
           user={user}
           profile={profile}
           preferences={prefs}
+          online={presenceConnected}
+          onlineCount={onlineUsers.size}
           onPreferenceChange={updatePref}
           onEditProfile={() => setProfileOpen(true)}
           onReset={() => setResetOpen(true)}
@@ -683,7 +803,10 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
           <header className="app-topbar">
             <Brand />
             <div className="app-topbar__right">
-              <span className="connection-status"><i />Đã kết nối mạng nội bộ</span>
+              <span className={`connection-status ${presenceConnected ? '' : 'connection-status--warn'}`} role="status">
+                <i className={presenceConnected ? '' : 'dot--warn'} />
+                {presenceConnected ? `Trực tuyến • ${onlineUsers.size} đang online` : 'Đang kết nối lại...'}
+              </span>
               <button type="button" className="topbar-profile-btn" onClick={() => setProfileOpen(true)} title="Hồ sơ cá nhân">
                 <Avatar initials={profile.initials} imageUrl={profile.avatarUrl} size="sm" />
                 <span>{profile.displayName}</span>
@@ -706,6 +829,7 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
                   title="Tất cả tin nhắn"
                 >
                   <Icon name="mail" size={21} />
+                  {totalUnread > 0 && <span className="rail-badge">{totalUnread > 99 ? '99+' : totalUnread}</span>}
                 </button>
                 <button
                   type="button"
@@ -826,7 +950,7 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
                       </>
                     )}
 
-                    <div className="friends-section-title">Bạn bè ({filteredFriends.length})</div>
+                    <div className="friends-section-title">Bạn bè ({onlineFriendsCount}/{filteredFriends.length} trực tuyến)</div>
                     {!loaded ? (
                       <div className="sidebar-empty">Đang tải danh sách bạn bè...</div>
                     ) : filteredFriends.length === 0 ? (
@@ -836,13 +960,17 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
                           : 'Không tìm thấy bạn bè phù hợp.'}
                       </div>
                     ) : (
-                      filteredFriends.map(friend => (
+                      filteredFriends.map(friend => {
+                        const friendOnline = onlineUsers.has(friend.username)
+                        return (
                         <div className="friend-card" key={friend.id}>
                           <div className="friend-card__info">
-                            <Avatar initials={initials(friend.username)} color={avatarColor(friend.username)} size="md" />
+                            <Avatar initials={initials(friend.username)} color={avatarColor(friend.username)} size="md" online={friendOnline} />
                             <div className="friend-card__text">
                               <strong>{friend.username}</strong>
-                              <small>Bạn bè</small>
+                              <small className={friendOnline ? 'status-online' : 'status-offline'}>
+                                {friendOnline ? 'Đang hoạt động' : 'Ngoại tuyến'}
+                              </small>
                             </div>
                           </div>
                           <div className="friend-card__actions">
@@ -865,7 +993,8 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
                             </button>
                           </div>
                         </div>
-                      ))
+                        )
+                      })
                     )}
 
                     {friendsData.outgoing.length > 0 && (
@@ -983,30 +1112,44 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
                       filteredRooms.map(item => {
                         const label = getRoomDisplayName(item, user.username)
                         const seed = item.is_direct ? label : item.id
+                        const peerOnline = item.is_direct && onlineUsers.has(label)
+                        const roomOnlineCount = item.members.filter(m => onlineUsers.has(m)).length
+                        const unread = unreadCounts[item.id] || 0
                         return (
                           <button
                             key={item.id}
                             type="button"
                             className={`conversation-item ${selected === item.id ? 'conversation-item--active' : ''}`}
-                            onClick={() => { setSelected(item.id); setError('') }}
+                            onClick={() => selectRoom(item.id)}
                           >
-                            <Avatar initials={initials(label)} color={avatarColor(seed)} size="lg" />
+                            <Avatar
+                              initials={initials(label)}
+                              color={avatarColor(seed)}
+                              size="lg"
+                              online={item.is_direct ? peerOnline : roomOnlineCount > 1}
+                            />
                             <span className="conversation-item__main">
                               <span className="conversation-item__top">
                                 <strong>{label}</strong>
                               </span>
                               <span className="conversation-item__preview">
                                 {item.is_direct
-                                  ? 'Tin nhắn riêng 1-1'
-                                  : item.owner === user.username
-                                    ? 'Bạn là chủ phòng'
-                                    : `Chủ phòng: ${item.owner}`}
+                                  ? peerOnline
+                                    ? 'Đang hoạt động • Tin nhắn riêng 1-1'
+                                    : 'Ngoại tuyến • Tin nhắn riêng 1-1'
+                                  : `${roomOnlineCount}/${item.members.length} trực tuyến • ${
+                                      item.owner === user.username ? 'Bạn là chủ phòng' : `Chủ phòng: ${item.owner}`
+                                    }`}
                               </span>
                             </span>
-                            {item.is_direct ? (
+                            {unread > 0 ? (
+                              <span className="unread-count" aria-label={`${unread} tin nhắn chưa đọc`}>
+                                {unread > 99 ? '99+' : unread}
+                              </span>
+                            ) : item.is_direct ? (
                               <span className="dm-badge">1-1</span>
                             ) : (
-                              <span className="unread-count">{item.members.length}</span>
+                              <span className="member-count-pill" title="Số thành viên">{item.members.length}</span>
                             )}
                           </button>
                         )
@@ -1019,9 +1162,9 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
               <div className="discovery-card">
                 <span className="discovery-card__icon"><Icon name="sparkles" size={17} /></span>
                 <div>
-                  <strong>Đồng bộ tự động</strong>
-                  <small>Cập nhật tin nhắn riêng, bạn bè & phòng mỗi 5 giây</small>
-                  <em><i />Đang hoạt động</em>
+                  <strong>Trạng thái trực tuyến</strong>
+                  <small>{onlineUsers.size} người dùng đang online • Tự động nối lại</small>
+                  <em><i className={presenceConnected ? '' : 'dot--warn'} />{presenceConnected ? 'Đang kết nối realtime' : 'Đang kết nối lại...'}</em>
                 </div>
               </div>
             </aside>
@@ -1031,6 +1174,7 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
                 key={activeRoom.id}
                 room={activeRoom}
                 user={user}
+                onlineUsers={onlineUsers}
                 friendsData={friendsData}
                 detailsOpen={detailsOpen}
                 onToggleDetails={() => setDetailsOpen(v => !v)}
@@ -1076,6 +1220,26 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
             )}
           </div>
         </main>
+      )}
+
+      {toast && (
+        <button
+          type="button"
+          className="notification-toast"
+          role="status"
+          onClick={() => {
+            setView('chat')
+            setSidebarMode('chats')
+            selectRoom(toast.roomId)
+            setToast(null)
+          }}
+        >
+          <Avatar initials={initials(toast.title)} color={avatarColor(toast.title)} size="sm" online />
+          <span className="notification-toast__body">
+            <strong>{toast.title}</strong>
+            <small>{toast.body}</small>
+          </span>
+        </button>
       )}
 
       {profileOpen && (

@@ -8,6 +8,10 @@ def list_rooms(user):
     return rooms.list_for_member(user)
 
 
+def list_member_ids(room_id):
+    return rooms.list_member_ids(room_id)
+
+
 def get_member_room(user, room_id, *, with_members=False):
     room = rooms.find_for_member(user, room_id, with_members=with_members)
     if room is None:
