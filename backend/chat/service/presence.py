@@ -37,6 +37,11 @@ def list_online() -> list[str]:
         return sorted(_connections.keys())
 
 
+def total_connections() -> int:
+    with _lock:
+        return sum(len(channels) for channels in _connections.values())
+
+
 def reset() -> None:
     with _lock:
         _connections.clear()

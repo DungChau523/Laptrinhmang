@@ -771,6 +771,8 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
       <AdminConsole
         user={user}
         rooms={rooms}
+        onlineUsers={onlineUsers}
+        presenceConnected={presenceConnected}
         onCreateRoom={createRoomByName}
         onAddMember={addMemberToRoom}
         onOpenRoom={roomId => { selectRoom(roomId); backToChat() }}

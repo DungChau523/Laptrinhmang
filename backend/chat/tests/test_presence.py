@@ -141,3 +141,19 @@ class PresenceAndNotificationTests(TransactionTestCase):
 
         after_resp = await sync_to_async(self.clients['owner'].get)('/api/friends/')
         self.assertFalse(after_resp.json()['friends'][0]['online'])
+
+    def test_admin_overview_requires_staff_and_returns_live_metrics(self):
+        # Anonymous and non-staff rejected
+        self.assertEqual(Client().get('/api/admin/overview/').status_code, 403)
+        self.assertEqual(self.clients['owner'].get('/api/admin/overview/').status_code, 403)
+
+        # Grant staff role and verify accurate metrics without leaking secrets
+        self.owner.is_staff = True
+        self.owner.save(update_fields=['is_staff'])
+        resp = self.clients['owner'].get('/api/admin/overview/')
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data['totals']['users'], 3)
+        self.assertEqual(data['totals']['rooms_group'], 1)
+        self.assertIn('channel_layer', data['system'])
+        self.assertNotIn('secret_key', str(data).lower())

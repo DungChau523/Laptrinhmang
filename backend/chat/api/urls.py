@@ -4,6 +4,7 @@ from .views import auth, friends, health, rooms
 urlpatterns = [
     path('health/', health.health),
     path('presence/', health.presence),
+    path('admin/overview/', health.admin_overview),
     path('auth/session/', auth.session),
     path('auth/register/', auth.register),
     path('auth/login/', auth.sign_in),
