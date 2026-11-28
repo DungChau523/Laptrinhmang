@@ -40,7 +40,29 @@ function isAdminHash() {
   return window.location.hash === '#/admin'
 }
 
-function ChatPanel({ room, user, detailsOpen, onToggleDetails, onBack, onUpdated, connectionRef, onExpired }) {
+function getPeerUsername(room, currentUsername) {
+  if (!room?.is_direct) return ''
+  return room.members.find(m => m !== currentUsername) || room.name
+}
+
+function getRoomDisplayName(room, currentUsername) {
+  return room?.is_direct ? getPeerUsername(room, currentUsername) : room?.name || ''
+}
+
+function ChatPanel({
+  room,
+  user,
+  friendsData,
+  detailsOpen,
+  onToggleDetails,
+  onBack,
+  onUpdated,
+  onOpenDirect,
+  onSendFriendRequest,
+  onAcceptFriend,
+  connectionRef,
+  onExpired,
+}) {
   const [messages, setMessages] = useState([])
   const [content, setContent] = useState('')
   const [sending, setSending] = useState(false)
@@ -56,6 +78,14 @@ function ChatPanel({ room, user, detailsOpen, onToggleDetails, onBack, onUpdated
   const socket = useRef(null)
   const bottom = useRef(null)
   const shouldScroll = useRef(true)
+
+  const displayName = getRoomDisplayName(room, user.username)
+  const peerUsername = getPeerUsername(room, user.username)
+  const avatarSeed = room.is_direct ? peerUsername : room.id
+
+  const peerFriend = room.is_direct ? friendsData.friends.find(f => f.username === peerUsername) : null
+  const peerIncoming = room.is_direct ? friendsData.incoming.find(r => r.username === peerUsername) : null
+  const peerOutgoing = room.is_direct ? friendsData.outgoing.find(r => r.username === peerUsername) : null
 
   useEffect(() => {
     shouldScroll.current = true
@@ -143,12 +173,12 @@ function ChatPanel({ room, user, detailsOpen, onToggleDetails, onBack, onUpdated
     <>
       <section className="chat-panel">
         <header className="chat-header">
-          <Avatar initials={initials(room.name)} color={avatarColor(room.id)} size="md" online={connected} />
+          <Avatar initials={initials(displayName)} color={avatarColor(avatarSeed)} size="md" online={connected} />
           <div className="chat-header__identity">
-            <strong>{room.name}</strong>
+            <strong>{displayName}</strong>
             <span className={connected ? '' : 'is-offline'} role="status">
               <i className={connected ? '' : 'dot--warn'} />
-              {room.members.length} thành viên • {status}
+              {room.is_direct ? `Trò chuyện riêng 1-1 • ${status}` : `${room.members.length} thành viên • ${status}`}
             </span>
           </div>
           <div className="chat-header__actions">
@@ -171,7 +201,7 @@ function ChatPanel({ room, user, detailsOpen, onToggleDetails, onBack, onUpdated
             <button
               type="button"
               className={`icon-button ${detailsOpen ? 'is-active' : ''}`}
-              title="Thông tin phòng"
+              title={room.is_direct ? 'Thông tin hội thoại' : 'Thông tin phòng'}
               onClick={onToggleDetails}
             >
               <Icon name="more" size={18} />
@@ -181,7 +211,7 @@ function ChatPanel({ room, user, detailsOpen, onToggleDetails, onBack, onUpdated
               className="button button--outline button--sm"
               onClick={() => { socket.current?.close(); onBack() }}
             >
-              Rời phòng
+              {room.is_direct ? 'Đóng' : 'Rời phòng'}
             </button>
           </div>
         </header>
@@ -232,7 +262,7 @@ function ChatPanel({ room, user, detailsOpen, onToggleDetails, onBack, onUpdated
             <textarea
               rows={1}
               aria-label="Nội dung tin nhắn"
-              placeholder={`Nhắn tin cho ${room.name}...`}
+              placeholder={`Nhắn tin cho ${displayName}...`}
               maxLength={2000}
               readOnly={sending}
               value={content}
@@ -270,13 +300,13 @@ function ChatPanel({ room, user, detailsOpen, onToggleDetails, onBack, onUpdated
 
       {detailsOpen && (
         <aside className="details-panel">
-          <h2>Thông tin phòng</h2>
+          <h2>{room.is_direct ? 'Thông tin hội thoại' : 'Thông tin phòng'}</h2>
           <p className="details-subtitle">Truy cập nhanh và kết nối</p>
 
           <div className="details-profile-card">
-            <Avatar initials={initials(room.name)} color={avatarColor(room.id)} size="xl" />
-            <strong>{room.name}</strong>
-            <small>{room.members.length} thành viên • AES-256-GCM</small>
+            <Avatar initials={initials(displayName)} color={avatarColor(avatarSeed)} size="xl" />
+            <strong>{displayName}</strong>
+            <small>{room.is_direct ? 'Trò chuyện riêng 1-1 • AES-256-GCM' : `${room.members.length} thành viên • AES-256-GCM`}</small>
             <span><i className={connected ? '' : 'dot--warn'} />{connected ? 'Sẵn sàng' : status}</span>
           </div>
 
@@ -287,33 +317,70 @@ function ChatPanel({ room, user, detailsOpen, onToggleDetails, onBack, onUpdated
             <p className="latency-row">Mã hóa lưu trữ <strong>AES-256-GCM</strong></p>
           </div>
 
-          <div className="details-section">
-            <h3>THÀNH VIÊN ({room.members.length})</h3>
-            {room.members.map(member => (
-              <div className="member-row" key={member}>
-                <Avatar initials={initials(member)} color="soft" size="sm" />
-                <span>
-                  <strong>{member === user.username ? `${member} (Bạn)` : member}</strong>
-                  <small>{member === room.owner ? 'Chủ phòng' : 'Thành viên'}</small>
-                </span>
-              </div>
-            ))}
-
-            {room.owner === user.username ? (
-              <form className="add-member-box" onSubmit={addMember}>
-                <input name="username" aria-label="Username cần thêm" placeholder="Thêm bằng username..." required maxLength={150} />
-                <button className="button button--primary button--sm button--full" disabled={adding}>
-                  {adding ? 'Đang thêm...' : '+ Thêm thành viên'}
+          {room.is_direct ? (
+            <div className="details-section">
+              <h3>QUAN HỆ BẠN BÈ</h3>
+              {peerFriend ? (
+                <p className="detail-status"><i />Đã là bạn bè với @{peerUsername}</p>
+              ) : peerIncoming ? (
+                <button
+                  type="button"
+                  className="button button--primary button--sm button--full"
+                  onClick={() => onAcceptFriend(peerIncoming.id)}
+                >
+                  Chấp nhận lời mời kết bạn
                 </button>
-              </form>
-            ) : (
-              <p className="detail-muted" style={{ marginTop: 10 }}>
-                Chủ phòng: <strong>{room.owner}</strong>. Chỉ chủ phòng được thêm thành viên.
-              </p>
-            )}
-            {memberError && <p className="alert-banner alert-banner--error" style={{ marginTop: 8 }} role="alert">{memberError}</p>}
-            {notice && <p className="alert-banner alert-banner--success" style={{ marginTop: 8 }} role="status">{notice}</p>}
-          </div>
+              ) : peerOutgoing ? (
+                <p className="detail-muted">Đã gửi lời mời kết bạn tới <strong>@{peerUsername}</strong>. Đang chờ phản hồi.</p>
+              ) : (
+                <button
+                  type="button"
+                  className="button button--primary button--sm button--full"
+                  onClick={() => onSendFriendRequest(peerUsername)}
+                >
+                  <Icon name="user-plus" size={15} /> Thêm bạn bè (@{peerUsername})
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="details-section">
+              <h3>THÀNH VIÊN ({room.members.length})</h3>
+              {room.members.map(member => (
+                <div className="member-row" key={member}>
+                  <Avatar initials={initials(member)} color="soft" size="sm" />
+                  <span>
+                    <strong>{member === user.username ? `${member} (Bạn)` : member}</strong>
+                    <small>{member === room.owner ? 'Chủ phòng' : 'Thành viên'}</small>
+                  </span>
+                  {member !== user.username && (
+                    <button
+                      type="button"
+                      className="icon-button member-row__dm"
+                      title={`Nhắn tin riêng cho ${member}`}
+                      onClick={() => onOpenDirect(member)}
+                    >
+                      <Icon name="message" size={16} />
+                    </button>
+                  )}
+                </div>
+              ))}
+
+              {room.owner === user.username ? (
+                <form className="add-member-box" onSubmit={addMember}>
+                  <input name="username" aria-label="Username cần thêm" placeholder="Thêm bằng username..." required maxLength={150} />
+                  <button className="button button--primary button--sm button--full" disabled={adding}>
+                    {adding ? 'Đang thêm...' : '+ Thêm thành viên'}
+                  </button>
+                </form>
+              ) : (
+                <p className="detail-muted" style={{ marginTop: 10 }}>
+                  Chủ phòng: <strong>{room.owner}</strong>. Chỉ chủ phòng được thêm thành viên.
+                </p>
+              )}
+              {memberError && <p className="alert-banner alert-banner--error" style={{ marginTop: 8 }} role="alert">{memberError}</p>}
+              {notice && <p className="alert-banner alert-banner--success" style={{ marginTop: 8 }} role="status">{notice}</p>}
+            </div>
+          )}
         </aside>
       )}
     </>
@@ -322,11 +389,16 @@ function ChatPanel({ room, user, detailsOpen, onToggleDetails, onBack, onUpdated
 
 function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
   const [rooms, setRooms] = useState([])
+  const [friendsData, setFriendsData] = useState({ friends: [], incoming: [], outgoing: [] })
   const [selected, setSelected] = useState(null)
   const [view, setView] = useState(openAdminInitially && user.is_admin ? 'admin' : 'chat')
+  const [sidebarMode, setSidebarMode] = useState('chats')
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
+  const [createMode, setCreateMode] = useState('dm')
+  const [friendUsername, setFriendUsername] = useState('')
+  const [friendNotice, setFriendNotice] = useState('')
   const [detailsOpen, setDetailsOpen] = useState(true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -360,9 +432,13 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
     async function refresh() {
       const version = revision.current
       try {
-        const data = await api('/rooms/', { signal: controller.signal })
+        const [roomData, relData] = await Promise.all([
+          api('/rooms/', { signal: controller.signal }),
+          api('/friends/', { signal: controller.signal }),
+        ])
         if (active && version === revision.current) {
-          setRooms(data)
+          setRooms(roomData)
+          setFriendsData(relData)
           setLoaded(true)
         }
       } catch (e) {
@@ -389,6 +465,93 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
     return room
   }, [])
 
+  const openDirectChat = useCallback(async username => {
+    const clean = username.trim()
+    if (!clean) return null
+    setBusy(true)
+    setError('')
+    setFriendNotice('')
+    try {
+      const room = await api('/direct/', { method: 'POST', body: JSON.stringify({ username: clean }) })
+      revision.current++
+      setRooms(current => [room, ...current.filter(item => item.id !== room.id)])
+      setSelected(room.id)
+      setSidebarMode('chats')
+      setCreateOpen(false)
+      return room
+    } catch (e) {
+      setError(e.message)
+      return null
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+
+  const sendFriendRequest = useCallback(async username => {
+    const clean = username.trim()
+    if (!clean) return
+    setBusy(true)
+    setError('')
+    setFriendNotice('')
+    try {
+      const res = await api('/friends/requests/', { method: 'POST', body: JSON.stringify({ username: clean }) })
+      revision.current++
+      setFriendsData({ friends: res.friends, incoming: res.incoming, outgoing: res.outgoing })
+      setFriendNotice(res.message || `Đã gửi lời mời kết bạn tới ${clean}.`)
+      setFriendUsername('')
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+
+  const acceptFriend = useCallback(async id => {
+    setBusy(true)
+    setError('')
+    setFriendNotice('')
+    try {
+      const rel = await api(`/friends/requests/${id}/accept/`, { method: 'POST' })
+      revision.current++
+      setFriendsData(rel)
+      setFriendNotice('Đã chấp nhận lời mời kết bạn.')
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+
+  const rejectFriend = useCallback(async id => {
+    setBusy(true)
+    setError('')
+    setFriendNotice('')
+    try {
+      const rel = await api(`/friends/requests/${id}/reject/`, { method: 'POST' })
+      revision.current++
+      setFriendsData(rel)
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+
+  const removeFriend = useCallback(async id => {
+    setBusy(true)
+    setError('')
+    setFriendNotice('')
+    try {
+      const rel = await api(`/friends/${id}/remove/`, { method: 'POST' })
+      revision.current++
+      setFriendsData(rel)
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+
   const addMemberToRoom = useCallback(async (roomId, username) => {
     const updated = await api(`/rooms/${roomId}/members/`, {
       method: 'POST',
@@ -399,15 +562,20 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
     return updated
   }, [])
 
-  async function handleCreate(event) {
+  async function handleQuickCreate(event) {
     event.preventDefault()
     const form = event.currentTarget
-    const name = new FormData(form).get('name').trim()
-    if (!name) return
+    const value = new FormData(form).get('value').trim()
+    if (!value) return
+    if (createMode === 'dm') {
+      const opened = await openDirectChat(value)
+      if (opened) form.reset()
+      return
+    }
     setBusy(true)
     setError('')
     try {
-      const room = await createRoomByName(name)
+      const room = await createRoomByName(value)
       setSelected(room.id)
       setCreateOpen(false)
       form.reset()
@@ -416,6 +584,12 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
     } finally {
       setBusy(false)
     }
+  }
+
+  async function handleFriendSubmit(event) {
+    event.preventDefault()
+    if (!friendUsername.trim()) return
+    await sendFriendRequest(friendUsername)
   }
 
   async function logout() {
@@ -457,14 +631,22 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
   const filteredRooms = useMemo(() => {
     const q = query.trim().toLowerCase()
     return rooms.filter(item => {
-      if (filter === 'owned' && item.owner !== user.username) return false
-      if (filter === 'joined' && item.owner === user.username) return false
+      if (filter === 'direct' && !item.is_direct) return false
+      if (filter === 'groups' && item.is_direct) return false
       if (!q) return true
-      return item.name.toLowerCase().includes(q) || item.members.some(m => m.toLowerCase().includes(q))
+      const label = getRoomDisplayName(item, user.username).toLowerCase()
+      return label.includes(q) || item.members.some(m => m.toLowerCase().includes(q))
     })
   }, [rooms, filter, query, user.username])
 
+  const filteredFriends = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return friendsData.friends
+    return friendsData.friends.filter(f => f.username.toLowerCase().includes(q))
+  }, [friendsData.friends, query])
+
   const activeRoom = rooms.find(item => item.id === selected)
+  const incomingCount = friendsData.incoming.length
 
   if (view === 'admin' && user.is_admin) {
     return (
@@ -517,13 +699,29 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
           >
             <nav className="app-rail" aria-label="Điều hướng chính">
               <div className="app-rail__main">
-                <button type="button" className={filter === 'all' ? 'is-active' : ''} onClick={() => setFilter('all')} title="Tất cả tin nhắn">
+                <button
+                  type="button"
+                  className={sidebarMode === 'chats' && filter !== 'groups' ? 'is-active' : ''}
+                  onClick={() => { setSidebarMode('chats'); setFilter('all'); setError(''); setFriendNotice('') }}
+                  title="Tất cả tin nhắn"
+                >
                   <Icon name="mail" size={21} />
                 </button>
-                <button type="button" className={filter === 'owned' ? 'is-active' : ''} onClick={() => setFilter('owned')} title="Phòng của tôi">
+                <button
+                  type="button"
+                  className={sidebarMode === 'friends' ? 'is-active' : ''}
+                  onClick={() => { setSidebarMode('friends'); setError(''); setFriendNotice('') }}
+                  title="Bạn bè & Lời mời kết bạn"
+                >
                   <Icon name="contact" size={21} />
+                  {incomingCount > 0 && <span className="rail-badge">{incomingCount}</span>}
                 </button>
-                <button type="button" className={filter === 'joined' ? 'is-active' : ''} onClick={() => setFilter('joined')} title="Phòng tham gia">
+                <button
+                  type="button"
+                  className={sidebarMode === 'chats' && filter === 'groups' ? 'is-active' : ''}
+                  onClick={() => { setSidebarMode('chats'); setFilter('groups'); setError(''); setFriendNotice('') }}
+                  title="Phòng chat nhóm"
+                >
                   <Icon name="users" size={21} />
                 </button>
               </div>
@@ -543,93 +741,286 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
             </nav>
 
             <aside className="conversation-sidebar">
-              <div className="conversation-sidebar__heading">
-                <div>
-                  <h1>Tin nhắn</h1>
-                  <p>Phòng chat riêng tư & mã hóa</p>
-                </div>
-                <button
-                  type="button"
-                  className="create-button"
-                  title="Tạo phòng chat mới"
-                  onClick={() => setCreateOpen(open => !open)}
-                >
-                  <Icon name={createOpen ? 'x' : 'plus'} size={22} />
-                </button>
-              </div>
-
-              {createOpen && (
-                <form className="quick-create-room" onSubmit={handleCreate}>
-                  <input name="name" placeholder="Tên phòng mới (VD: Nhóm đồ án)" required maxLength={80} autoFocus />
-                  <button className="button button--primary button--sm button--full" disabled={busy}>
-                    {busy ? 'Đang tạo...' : 'Tạo phòng'}
-                  </button>
-                </form>
-              )}
-
-              <label className="conversation-search">
-                <Icon name="search" size={17} />
-                <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Tìm phòng hoặc thành viên" />
-              </label>
-
-              <div className="conversation-tabs" role="tablist" aria-label="Lọc phòng chat">
-                {[
-                  { id: 'all', label: 'Tất cả' },
-                  { id: 'owned', label: 'Của tôi' },
-                  { id: 'joined', label: 'Tham gia' },
-                ].map(tab => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={filter === tab.id}
-                    className={filter === tab.id ? 'is-active' : ''}
-                    onClick={() => setFilter(tab.id)}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-
-              {error && <p className="alert-banner alert-banner--error" style={{ marginBottom: 8 }} role="alert">{error}</p>}
-
-              <div className="conversation-list">
-                {!loaded ? (
-                  <div className="sidebar-empty">Đang tải danh sách phòng...</div>
-                ) : filteredRooms.length === 0 ? (
-                  <div className="sidebar-empty">
-                    {rooms.length === 0
-                      ? 'Chưa có phòng. Bấm + để tạo phòng hoặc nhờ chủ phòng thêm username của bạn.'
-                      : 'Không tìm thấy phòng phù hợp.'}
-                  </div>
-                ) : (
-                  filteredRooms.map(item => (
+              {sidebarMode === 'friends' ? (
+                <>
+                  <div className="conversation-sidebar__heading">
+                    <div>
+                      <h1>Bạn bè</h1>
+                      <p>Kết bạn & nhắn tin riêng 1-1</p>
+                    </div>
                     <button
-                      key={item.id}
                       type="button"
-                      className={`conversation-item ${selected === item.id ? 'conversation-item--active' : ''}`}
-                      onClick={() => { setSelected(item.id); setError('') }}
+                      className="create-button"
+                      title="Quay lại danh sách tin nhắn"
+                      onClick={() => setSidebarMode('chats')}
                     >
-                      <Avatar initials={initials(item.name)} color={avatarColor(item.id)} size="lg" />
-                      <span className="conversation-item__main">
-                        <span className="conversation-item__top">
-                          <strong>{item.name}</strong>
-                        </span>
-                        <span className="conversation-item__preview">
-                          {item.owner === user.username ? 'Bạn là chủ phòng' : `Chủ phòng: ${item.owner}`}
-                        </span>
-                      </span>
-                      <span className="unread-count">{item.members.length}</span>
+                      <Icon name="message" size={20} />
                     </button>
-                  ))
-                )}
-              </div>
+                  </div>
+
+                  <form className="quick-create-room" onSubmit={handleFriendSubmit}>
+                    <input
+                      value={friendUsername}
+                      onChange={e => { setFriendUsername(e.target.value); setError(''); setFriendNotice('') }}
+                      placeholder="Nhập username để kết bạn hoặc nhắn riêng..."
+                      maxLength={150}
+                      required
+                    />
+                    <div className="quick-actions-row">
+                      <button type="submit" className="button button--primary button--sm" disabled={busy || !friendUsername.trim()}>
+                        <Icon name="user-plus" size={14} /> Kết bạn
+                      </button>
+                      <button
+                        type="button"
+                        className="button button--outline button--sm"
+                        disabled={busy || !friendUsername.trim()}
+                        onClick={() => openDirectChat(friendUsername)}
+                      >
+                        <Icon name="message" size={14} /> Nhắn ngay
+                      </button>
+                    </div>
+                  </form>
+
+                  <label className="conversation-search">
+                    <Icon name="search" size={17} />
+                    <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Tìm trong danh sách bạn bè" />
+                  </label>
+
+                  {error && <p className="alert-banner alert-banner--error" style={{ marginBottom: 8 }} role="alert">{error}</p>}
+                  {friendNotice && <p className="alert-banner alert-banner--success" style={{ marginBottom: 8 }} role="status">{friendNotice}</p>}
+
+                  <div className="conversation-list">
+                    {friendsData.incoming.length > 0 && (
+                      <>
+                        <div className="friends-section-title">Lời mời kết bạn ({friendsData.incoming.length})</div>
+                        {friendsData.incoming.map(req => (
+                          <div className="friend-card" key={req.id}>
+                            <div className="friend-card__info">
+                              <Avatar initials={initials(req.username)} color={avatarColor(req.username)} size="md" />
+                              <div className="friend-card__text">
+                                <strong>{req.username}</strong>
+                                <small>Muốn kết bạn với bạn</small>
+                              </div>
+                            </div>
+                            <div className="friend-card__actions">
+                              <button
+                                type="button"
+                                className="button button--primary button--sm"
+                                disabled={busy}
+                                onClick={() => acceptFriend(req.id)}
+                              >
+                                Chấp nhận
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-button"
+                                disabled={busy}
+                                title="Từ chối"
+                                onClick={() => rejectFriend(req.id)}
+                              >
+                                <Icon name="x" size={16} />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </>
+                    )}
+
+                    <div className="friends-section-title">Bạn bè ({filteredFriends.length})</div>
+                    {!loaded ? (
+                      <div className="sidebar-empty">Đang tải danh sách bạn bè...</div>
+                    ) : filteredFriends.length === 0 ? (
+                      <div className="sidebar-empty">
+                        {friendsData.friends.length === 0
+                          ? 'Chưa có bạn bè. Nhập username ở trên để gửi lời mời hoặc nhắn tin riêng ngay.'
+                          : 'Không tìm thấy bạn bè phù hợp.'}
+                      </div>
+                    ) : (
+                      filteredFriends.map(friend => (
+                        <div className="friend-card" key={friend.id}>
+                          <div className="friend-card__info">
+                            <Avatar initials={initials(friend.username)} color={avatarColor(friend.username)} size="md" />
+                            <div className="friend-card__text">
+                              <strong>{friend.username}</strong>
+                              <small>Bạn bè</small>
+                            </div>
+                          </div>
+                          <div className="friend-card__actions">
+                            <button
+                              type="button"
+                              className="button button--primary button--sm"
+                              disabled={busy}
+                              onClick={() => openDirectChat(friend.username)}
+                            >
+                              Nhắn tin
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-button"
+                              disabled={busy}
+                              title={`Hủy kết bạn với ${friend.username}`}
+                              onClick={() => removeFriend(friend.id)}
+                            >
+                              <Icon name="x" size={16} />
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+
+                    {friendsData.outgoing.length > 0 && (
+                      <>
+                        <div className="friends-section-title">Đã gửi lời mời ({friendsData.outgoing.length})</div>
+                        {friendsData.outgoing.map(req => (
+                          <div className="friend-card" key={req.id}>
+                            <div className="friend-card__info">
+                              <Avatar initials={initials(req.username)} color={avatarColor(req.username)} size="md" />
+                              <div className="friend-card__text">
+                                <strong>{req.username}</strong>
+                                <small>Đang chờ phản hồi</small>
+                              </div>
+                            </div>
+                            <div className="friend-card__actions">
+                              <button
+                                type="button"
+                                className="button button--outline button--sm"
+                                disabled={busy}
+                                onClick={() => rejectFriend(req.id)}
+                              >
+                                Hủy
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="conversation-sidebar__heading">
+                    <div>
+                      <h1>Tin nhắn</h1>
+                      <p>Chat riêng 1-1 & phòng nhóm mã hóa</p>
+                    </div>
+                    <button
+                      type="button"
+                      className="create-button"
+                      title="Nhắn tin riêng hoặc tạo phòng"
+                      onClick={() => setCreateOpen(open => !open)}
+                    >
+                      <Icon name={createOpen ? 'x' : 'plus'} size={22} />
+                    </button>
+                  </div>
+
+                  {createOpen && (
+                    <form className="quick-create-room" onSubmit={handleQuickCreate}>
+                      <div className="quick-mode-tabs">
+                        <button
+                          type="button"
+                          className={createMode === 'dm' ? 'is-active' : ''}
+                          onClick={() => setCreateMode('dm')}
+                        >
+                          Nhắn riêng 1-1
+                        </button>
+                        <button
+                          type="button"
+                          className={createMode === 'group' ? 'is-active' : ''}
+                          onClick={() => setCreateMode('group')}
+                        >
+                          Phòng nhóm
+                        </button>
+                      </div>
+                      <input
+                        name="value"
+                        placeholder={createMode === 'dm' ? 'Nhập username người muốn nhắn...' : 'Tên phòng mới (VD: Nhóm đồ án)'}
+                        required
+                        maxLength={createMode === 'dm' ? 150 : 80}
+                        autoFocus
+                      />
+                      <button className="button button--primary button--sm button--full" disabled={busy}>
+                        {busy ? 'Đang xử lý...' : createMode === 'dm' ? 'Bắt đầu nhắn riêng' : 'Tạo phòng nhóm'}
+                      </button>
+                    </form>
+                  )}
+
+                  <label className="conversation-search">
+                    <Icon name="search" size={17} />
+                    <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Tìm bạn bè, phòng hoặc thành viên" />
+                  </label>
+
+                  <div className="conversation-tabs" role="tablist" aria-label="Lọc hội thoại">
+                    {[
+                      { id: 'all', label: 'Tất cả' },
+                      { id: 'direct', label: 'Cá nhân' },
+                      { id: 'groups', label: 'Nhóm' },
+                    ].map(tab => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={filter === tab.id}
+                        className={filter === tab.id ? 'is-active' : ''}
+                        onClick={() => setFilter(tab.id)}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {error && <p className="alert-banner alert-banner--error" style={{ marginBottom: 8 }} role="alert">{error}</p>}
+
+                  <div className="conversation-list">
+                    {!loaded ? (
+                      <div className="sidebar-empty">Đang tải danh sách hội thoại...</div>
+                    ) : filteredRooms.length === 0 ? (
+                      <div className="sidebar-empty">
+                        {rooms.length === 0
+                          ? 'Chưa có cuộc trò chuyện. Bấm + để nhắn tin riêng 1-1 hoặc tạo phòng nhóm.'
+                          : 'Không tìm thấy hội thoại phù hợp.'}
+                      </div>
+                    ) : (
+                      filteredRooms.map(item => {
+                        const label = getRoomDisplayName(item, user.username)
+                        const seed = item.is_direct ? label : item.id
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className={`conversation-item ${selected === item.id ? 'conversation-item--active' : ''}`}
+                            onClick={() => { setSelected(item.id); setError('') }}
+                          >
+                            <Avatar initials={initials(label)} color={avatarColor(seed)} size="lg" />
+                            <span className="conversation-item__main">
+                              <span className="conversation-item__top">
+                                <strong>{label}</strong>
+                              </span>
+                              <span className="conversation-item__preview">
+                                {item.is_direct
+                                  ? 'Tin nhắn riêng 1-1'
+                                  : item.owner === user.username
+                                    ? 'Bạn là chủ phòng'
+                                    : `Chủ phòng: ${item.owner}`}
+                              </span>
+                            </span>
+                            {item.is_direct ? (
+                              <span className="dm-badge">1-1</span>
+                            ) : (
+                              <span className="unread-count">{item.members.length}</span>
+                            )}
+                          </button>
+                        )
+                      })
+                    )}
+                  </div>
+                </>
+              )}
 
               <div className="discovery-card">
                 <span className="discovery-card__icon"><Icon name="sparkles" size={17} /></span>
                 <div>
-                  <strong>Đồng bộ phòng tự động</strong>
-                  <small>Tự động cập nhật phòng mới mỗi 5 giây</small>
+                  <strong>Đồng bộ tự động</strong>
+                  <small>Cập nhật tin nhắn riêng, bạn bè & phòng mỗi 5 giây</small>
                   <em><i />Đang hoạt động</em>
                 </div>
               </div>
@@ -640,8 +1031,12 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
                 key={activeRoom.id}
                 room={activeRoom}
                 user={user}
+                friendsData={friendsData}
                 detailsOpen={detailsOpen}
                 onToggleDetails={() => setDetailsOpen(v => !v)}
+                onOpenDirect={openDirectChat}
+                onSendFriendRequest={sendFriendRequest}
+                onAcceptFriend={acceptFriend}
                 connectionRef={connectionRef}
                 onExpired={onLogout}
                 onBack={() => setSelected(null)}
@@ -658,11 +1053,24 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
                   </span>
                   <h2>Chào mừng đến với PulseChat</h2>
                   <p>
-                    Chọn một phòng bên trái để bắt đầu trò chuyện realtime, hoặc bấm nút dưới để tạo phòng mới và mời bạn bè bằng username.
+                    Kết bạn để nhắn tin riêng 1-1 trực tiếp, hoặc tạo phòng nhóm và mời mọi người bằng username.
                   </p>
-                  <button type="button" className="button button--primary" onClick={() => setCreateOpen(true)}>
-                    <Icon name="plus" size={18} /> Tạo phòng chat mới
-                  </button>
+                  <div className="chat-empty-actions">
+                    <button
+                      type="button"
+                      className="button button--primary"
+                      onClick={() => { setSidebarMode('friends'); setError('') }}
+                    >
+                      <Icon name="user-plus" size={18} /> Bạn bè & Nhắn riêng
+                    </button>
+                    <button
+                      type="button"
+                      className="button button--outline"
+                      onClick={() => { setSidebarMode('chats'); setCreateMode('group'); setCreateOpen(true) }}
+                    >
+                      <Icon name="plus" size={18} /> Tạo phòng nhóm
+                    </button>
+                  </div>
                 </div>
               </section>
             )}

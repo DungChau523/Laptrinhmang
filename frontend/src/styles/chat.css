@@ -437,6 +437,122 @@
   font-size: 12px;
 }
 
+.rail-badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--pc-primary);
+}
+
+.quick-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.quick-mode-tabs button {
+  height: 32px;
+  border: 1px solid var(--pc-line);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--pc-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.quick-mode-tabs button.is-active {
+  border-color: var(--pc-primary);
+  background: var(--pc-soft);
+  color: var(--pc-primary);
+}
+
+.quick-actions-row {
+  display: flex;
+  gap: 8px;
+}
+.quick-actions-row > button { flex: 1; }
+
+.dm-badge {
+  display: inline-flex;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #059669;
+  font-size: 10px;
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+
+.friends-section-title {
+  margin: 12px 4px 6px;
+  color: #8992a8;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+.friend-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--pc-line);
+  border-radius: 12px;
+  background: #fff;
+  margin-bottom: 6px;
+}
+.friend-card__info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.friend-card__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+.friend-card__text strong {
+  font-size: 13px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.friend-card__text small {
+  font-size: 11px;
+  color: var(--pc-muted);
+}
+.friend-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.member-row__dm {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+.chat-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
 @media (max-width: 1160px) {
   .messenger-body { grid-template-columns: 64px minmax(240px, 286px) minmax(0, 1fr); }
   .details-panel { display: none; }

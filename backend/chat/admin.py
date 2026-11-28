@@ -1,11 +1,19 @@
 from django.contrib import admin
-from .models import Message, Room
+from .models import Friendship, Message, Room
 
 
 @admin.register(Room)
 class RoomAdmin(admin.ModelAdmin):
-    list_display = ('id', 'name', 'owner', 'created_at')
+    list_display = ('id', 'name', 'owner', 'is_direct', 'created_at')
+    list_filter = ('is_direct',)
     search_fields = ('name', 'owner__username')
+
+
+@admin.register(Friendship)
+class FriendshipAdmin(admin.ModelAdmin):
+    list_display = ('id', 'requester', 'addressee', 'status', 'updated_at')
+    list_filter = ('status',)
+    search_fields = ('requester__username', 'addressee__username')
 
 
 @admin.register(Message)

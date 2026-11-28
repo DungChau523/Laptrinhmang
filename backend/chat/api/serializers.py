@@ -14,6 +14,7 @@ class RoomSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=80)
     owner = serializers.CharField(source='owner.username', read_only=True)
     members = serializers.SlugRelatedField(many=True, slug_field='username', read_only=True)
+    is_direct = serializers.BooleanField(read_only=True)
     created_at = serializers.DateTimeField(read_only=True)
 
 

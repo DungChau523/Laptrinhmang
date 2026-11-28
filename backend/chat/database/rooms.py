@@ -12,8 +12,23 @@ def find_for_member(user, room_id, *, with_members=False):
     return qs.first()
 
 
+def find_direct(direct_key):
+    return Room.objects.filter(direct_key=direct_key).select_related('owner').prefetch_related('members').first()
+
+
+def list_direct_room_ids(user):
+    return {
+        row['direct_key']: str(row['id'])
+        for row in Room.objects.filter(members=user, is_direct=True, direct_key__isnull=False).values('direct_key', 'id')
+    }
+
+
 def create(*, owner, name):
     return Room.objects.create(owner=owner, name=name)
+
+
+def create_direct(*, owner, name, direct_key):
+    return Room.objects.create(owner=owner, name=name, is_direct=True, direct_key=direct_key)
 
 
 def has_member(room, user):

@@ -36,6 +36,18 @@ def members(request, room):
     return Response(RoomSerializer(updated).data, status=201)
 
 
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+@service_errors
+def direct_chat(request):
+    serializer = AddMemberSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    room, created = room_service.get_or_create_direct(
+        request.user, username=serializer.validated_data['username']
+    )
+    return Response(RoomSerializer(room).data, status=201 if created else 200)
+
+
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 @service_errors
