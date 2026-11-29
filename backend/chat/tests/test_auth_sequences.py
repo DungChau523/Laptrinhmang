@@ -90,9 +90,22 @@ class AuthSequenceTests(TestCase):
             result = client.post('/api/auth/' + endpoint + '/', self.data, content_type='application/json')
             self.assertEqual(result.status_code, 403)
             self.assertEqual(result.json()['code'], 'csrf_failed')
-        client.get('/api/auth/session/')
+        session = client.get('/api/auth/session/')
+        self.assertIn('no-store', session.get('Cache-Control', ''))
         result = client.post('/api/auth/login/', self.data, content_type='application/json',
                              HTTP_X_CSRFTOKEN='invalid')
         self.assertEqual(result.status_code, 403)
         self.assertEqual(result.json()['code'], 'csrf_failed')
+
+        blocked_cookie_client = Client(enforce_csrf_checks=True)
+        blocked = blocked_cookie_client.post(
+            '/api/auth/login/',
+            self.data,
+            content_type='application/json',
+            HTTP_ORIGIN='http://localhost:5173',
+            HTTP_X_CSRFTOKEN='some-token-without-cookie',
+        )
+        self.assertEqual(blocked.status_code, 403)
+        self.assertEqual(blocked.json()['code'], 'csrf_failed')
+        self.assertIn('cookie', blocked.json()['error'].lower())
 

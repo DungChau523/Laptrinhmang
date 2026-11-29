@@ -82,7 +82,12 @@ CSRF_TRUSTED_ORIGINS = list(dict.fromkeys([
 
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
-SESSION_COOKIE_SAMESITE = os.environ.get('DJANGO_COOKIE_SAMESITE', 'Lax')
+_raw_cookie_samesite = os.environ.get('DJANGO_COOKIE_SAMESITE', '').strip()
+_samesite_aliases = {'lax': 'Lax', 'strict': 'Strict', 'none': 'None'}
+if _raw_cookie_samesite:
+    SESSION_COOKIE_SAMESITE = _samesite_aliases.get(_raw_cookie_samesite.lower(), _raw_cookie_samesite)
+else:
+    SESSION_COOKIE_SAMESITE = 'None' if (not DEBUG and CORS_ALLOWED_ORIGINS) else 'Lax'
 CSRF_COOKIE_SAMESITE = SESSION_COOKIE_SAMESITE
 SESSION_COOKIE_DOMAIN = os.environ.get('DJANGO_COOKIE_DOMAIN') or None
 CSRF_COOKIE_DOMAIN = SESSION_COOKIE_DOMAIN

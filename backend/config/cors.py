@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.http import HttpResponse
+from django.utils.cache import patch_vary_headers
 
 
 class CorsMiddleware:
@@ -18,5 +19,14 @@ class CorsMiddleware:
             response['Access-Control-Allow-Credentials'] = 'true'
             response['Access-Control-Allow-Headers'] = 'Content-Type, X-CSRFToken'
             response['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
-            response['Vary'] = 'Origin'
+            patch_vary_headers(response, ('Origin',))
+        # Mark cross-site SameSite=None; Secure cookies as Partitioned (CHIPS) so
+        # browsers blocking third-party cookies still persist session & CSRF cookies.
+        for morsel in response.cookies.values():
+            if (
+                str(morsel.get('samesite', '')).lower() == 'none'
+                and morsel.get('secure')
+                and 'partitioned' in morsel
+            ):
+                morsel['partitioned'] = True
         return response

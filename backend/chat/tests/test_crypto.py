@@ -268,6 +268,21 @@ class CryptoAndOptimizationTests(TransactionTestCase):
                 'DJANGO_DEBUG': 'False',
                 'DJANGO_SECRET_KEY': 'prod-secret',
                 'CHAT_ENCRYPTION_KEY': valid_key,
+                'DJANGO_CORS_ORIGINS': 'https://pulsechat.vercel.app/',
+            },
+            clear=True,
+        ):
+            ns = runpy.run_path(settings_path)
+            self.assertEqual(ns['SESSION_COOKIE_SAMESITE'], 'None')
+            self.assertEqual(ns['CSRF_COOKIE_SAMESITE'], 'None')
+            self.assertIn('https://pulsechat.vercel.app', ns['CSRF_TRUSTED_ORIGINS'])
+
+        with patch.dict(
+            os.environ,
+            {
+                'DJANGO_DEBUG': 'False',
+                'DJANGO_SECRET_KEY': 'prod-secret',
+                'CHAT_ENCRYPTION_KEY': valid_key,
                 'DATABASE_URL': 'postgresql://chat_u:p%40ss%2F1@db.neon.tech:5432/chatdb',
                 'REDIS_URL': 'rediss://default:secret@upstash.io:6379/0',
                 'DJANGO_CSRF_TRUSTED_ORIGINS': 'https://app.vercel.app, https://chat.example.com ',
@@ -354,13 +369,24 @@ class CryptoAndOptimizationTests(TransactionTestCase):
         self.assertFalse(LoginThrottle.objects.filter(key='expired-bucket').exists())
         self.assertEqual(LoginThrottle.objects.get(key='active-bucket').failures, 1)
 
-    @override_settings(CORS_ALLOWED_ORIGINS=['https://pulsechat.vercel.app'])
+    @override_settings(
+        CORS_ALLOWED_ORIGINS=['https://pulsechat.vercel.app'],
+        CSRF_COOKIE_SECURE=True,
+        CSRF_COOKIE_SAMESITE='None',
+    )
     def test_cors_middleware_preflight_and_allowlist(self):
         client = Client()
         preflight = client.options('/api/auth/session/', HTTP_ORIGIN='https://pulsechat.vercel.app')
         self.assertEqual(preflight.status_code, 204)
         self.assertEqual(preflight['Access-Control-Allow-Origin'], 'https://pulsechat.vercel.app')
         self.assertEqual(preflight['Access-Control-Allow-Credentials'], 'true')
+
+        session = client.get('/api/auth/session/', HTTP_ORIGIN='https://pulsechat.vercel.app')
+        self.assertIn('Origin', session.get('Vary', ''))
+        self.assertIn('Cookie', session.get('Vary', ''))
+        self.assertIn('csrftoken', session.cookies)
+        if 'partitioned' in session.cookies['csrftoken']:
+            self.assertTrue(session.cookies['csrftoken']['partitioned'])
 
         ok = client.get('/api/health/', HTTP_ORIGIN='https://pulsechat.vercel.app')
         self.assertEqual(ok['Access-Control-Allow-Origin'], 'https://pulsechat.vercel.app')

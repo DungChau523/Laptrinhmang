@@ -2,6 +2,7 @@ import json
 from django.contrib.auth import login, logout
 from django.http import JsonResponse
 from django.middleware.csrf import get_token
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_GET, require_POST
 from chat.service import auth
@@ -22,6 +23,7 @@ def session_data(request):
     return {'user': user, 'csrfToken': get_token(request)}
 
 
+@never_cache
 @require_GET
 def session(request):
     return JsonResponse(session_data(request))
@@ -37,6 +39,7 @@ def auth_payload(request):
     return data
 
 
+@never_cache
 @require_POST
 @csrf_protect
 def register(request):
@@ -54,6 +57,7 @@ def register(request):
                          'message': 'Đăng ký tài khoản thành công!'}, status=201)
 
 
+@never_cache
 @require_POST
 @csrf_protect
 def sign_in(request):
@@ -74,6 +78,7 @@ def sign_in(request):
     return JsonResponse({**session_data(request), 'username': user.username})
 
 
+@never_cache
 @require_POST
 @csrf_protect
 def sign_out(request):
