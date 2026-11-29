@@ -7,11 +7,25 @@ from channels.auth import AuthMiddlewareStack
 from channels.security.websocket import OriginValidator
 from django.conf import settings
 from chat.api.routing import websocket_urlpatterns
+from config.auth_token import TokenAuthMiddleware
+
+
+class DynamicOriginValidator:
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        validator = OriginValidator(
+            self.inner,
+            [*settings.ALLOWED_HOSTS, *settings.CORS_ALLOWED_ORIGINS],
+        )
+        return await validator(scope, receive, send)
+
+
 application = ProtocolTypeRouter({
     'http': django_asgi_app,
-    'websocket': OriginValidator(
-        AuthMiddlewareStack(URLRouter(websocket_urlpatterns)),
-        [*settings.ALLOWED_HOSTS, *settings.CORS_ALLOWED_ORIGINS],
+    'websocket': DynamicOriginValidator(
+        AuthMiddlewareStack(TokenAuthMiddleware(URLRouter(websocket_urlpatterns))),
     ),
 })
 

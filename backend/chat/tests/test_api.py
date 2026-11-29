@@ -178,3 +178,116 @@ class ChatTests(TransactionTestCase):
             self.assertIn(f'chat.{self.room.pk}', groups)
             self.assertTrue(any(group.startswith('session.') for group in groups))
 
+    @override_settings(
+        CORS_ALLOWED_ORIGINS=['https://pulsechat.vercel.app'],
+        CSRF_TRUSTED_ORIGINS=['https://pulsechat.vercel.app'],
+    )
+    async def test_safari_cookie_blocked_end_to_end_http_and_websocket(self):
+        origin = 'https://pulsechat.vercel.app'
+        safari = Client(enforce_csrf_checks=True)
+
+        # 1. GET /api/auth/session/ returns signed csrfProof for trusted Origin.
+        session_resp = await sync_to_async(safari.get)('/api/auth/session/', HTTP_ORIGIN=origin)
+        self.assertEqual(session_resp.status_code, 200)
+        csrf_proof = session_resp.json().get('csrfProof')
+        self.assertTrue(csrf_proof)
+        safari.cookies.clear()
+
+        # Untrusted origin or forged proof must still fail CSRF with 403.
+        owner_password = 'Owner-Secure-783!'
+        forged = await sync_to_async(safari.post)(
+            '/api/auth/login/',
+            {'username': 'owner', 'password': owner_password},
+            content_type='application/json',
+            HTTP_ORIGIN=origin,
+            HTTP_X_CSRF_PROOF='forged-proof',
+        )
+        self.assertEqual(forged.status_code, 403)
+        self.assertEqual(forged.json()['code'], 'csrf_failed')
+
+        evil = await sync_to_async(safari.post)(
+            '/api/auth/login/',
+            {'username': 'owner', 'password': owner_password},
+            content_type='application/json',
+            HTTP_ORIGIN='https://evil.example',
+            HTTP_X_CSRF_PROOF=csrf_proof,
+        )
+        self.assertEqual(evil.status_code, 403)
+
+        # 2. Login with ZERO cookies using X-CSRF-Proof returns signed authToken.
+        safari.cookies.clear()
+        login_resp = await sync_to_async(safari.post)(
+            '/api/auth/login/',
+            {'username': 'owner', 'password': owner_password},
+            content_type='application/json',
+            HTTP_ORIGIN=origin,
+            HTTP_X_CSRF_PROOF=csrf_proof,
+        )
+        self.assertEqual(login_resp.status_code, 200)
+        auth_token = login_resp.json().get('authToken')
+        self.assertTrue(auth_token)
+
+        # 3. Subsequent GET & POST (DRF views) work with ZERO cookies via Bearer token.
+        safari.cookies.clear()
+        bearer = f'Bearer {auth_token}'
+        rooms_get = await sync_to_async(safari.get)(
+            '/api/rooms/', HTTP_ORIGIN=origin, HTTP_AUTHORIZATION=bearer,
+        )
+        self.assertEqual(rooms_get.status_code, 200)
+        self.assertGreaterEqual(len(rooms_get.json()), 1)
+
+        safari.cookies.clear()
+        room_create = await sync_to_async(safari.post)(
+            '/api/rooms/',
+            {'name': 'Safari Room'},
+            content_type='application/json',
+            HTTP_ORIGIN=origin,
+            HTTP_AUTHORIZATION=bearer,
+        )
+        self.assertEqual(room_create.status_code, 201)
+        new_room_id = room_create.json()['id']
+
+        # 4. WebSocket authenticates with ZERO cookies via ?token= and receives messages.
+        ws_headers = [(b'origin', origin.encode())]
+        ws = WebsocketCommunicator(
+            application,
+            f'/ws/chat/{new_room_id}/?token={auth_token}',
+            headers=ws_headers,
+        )
+        try:
+            connected, _ = await ws.connect()
+            self.assertTrue(connected)
+            await ws.send_json_to({'content': 'Hello from Safari'})
+            received = await ws.receive_json_from()
+            self.assertEqual(received['content'], 'Hello from Safari')
+            self.assertEqual(received['username'], 'owner')
+
+            # 5. Logout with ZERO cookies revokes DB session AND closes WebSocket with 4401.
+            safari.cookies.clear()
+            logout_resp = await sync_to_async(safari.post)(
+                '/api/auth/logout/',
+                {},
+                content_type='application/json',
+                HTTP_ORIGIN=origin,
+                HTTP_AUTHORIZATION=bearer,
+            )
+            self.assertEqual(logout_resp.status_code, 200)
+            self.assertIsNone(logout_resp.json()['authToken'])
+            self.assertEqual((await ws.receive_output())['code'], 4401)
+        finally:
+            await ws.disconnect()
+
+        # 6. Replaying revoked authToken fails on both HTTP and WebSocket.
+        safari.cookies.clear()
+        after_logout = await sync_to_async(safari.get)(
+            '/api/rooms/', HTTP_ORIGIN=origin, HTTP_AUTHORIZATION=bearer,
+        )
+        self.assertEqual(after_logout.status_code, 403)
+        revoked_ws = WebsocketCommunicator(
+            application,
+            f'/ws/chat/{new_room_id}/?token={auth_token}',
+            headers=ws_headers,
+        )
+        self.assertFalse((await revoked_ws.connect())[0])
+        await revoked_ws.disconnect()
+

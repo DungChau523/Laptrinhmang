@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { api, resetCsrfToken } from '../src/api.js'
+import { api, clearAuthToken, resetCsrfToken, wsUrl } from '../src/api.js'
 
 test('API distinguishes network, CSRF, retry delay and cancellation', async () => {
   const originalFetch = globalThis.fetch
@@ -105,6 +105,66 @@ test('API bootstraps missing CSRF and retries once on csrf_failed 403', async ()
     globalThis.fetch = originalFetch
     if (originalDocument === undefined) delete globalThis.document
     else globalThis.document = originalDocument
+  }
+})
+
+test('API supports cookie-blocked Safari via CSRF proof, Bearer authToken, and WS token', async () => {
+  const originalFetch = globalThis.fetch
+  const originalDocument = globalThis.document
+  const originalLocation = globalThis.location
+  resetCsrfToken()
+  // Simulate Safari blocking all cookies.
+  globalThis.document = { cookie: '' }
+  globalThis.location = { protocol: 'https:', host: 'pulsechat.vercel.app' }
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      user: null,
+      csrfToken: 'cookie-dropped',
+      csrfProof: 'signed-origin-proof',
+      authToken: null,
+    }))
+    await api('/auth/session/')
+
+    let loginHeaders = null
+    globalThis.fetch = async (_url, options) => {
+      loginHeaders = options.headers
+      return new Response(JSON.stringify({
+        user: { username: 'alice', is_admin: false },
+        username: 'alice',
+        csrfToken: 'next-csrf',
+        csrfProof: 'signed-origin-proof',
+        authToken: 'signed-session-token',
+      }))
+    }
+    await api('/auth/login/', { method: 'POST', body: JSON.stringify({ username: 'alice', password: 'pw' }) })
+    assert.equal(loginHeaders['X-CSRF-Proof'], 'signed-origin-proof')
+
+    // Subsequent API call attaches Authorization: Bearer even with empty cookies.
+    let roomHeaders = null
+    globalThis.fetch = async (_url, options) => {
+      roomHeaders = options.headers
+      return new Response(JSON.stringify([]))
+    }
+    await api('/rooms/')
+    assert.equal(roomHeaders.Authorization, 'Bearer signed-session-token')
+
+    // WebSocket URL appends ?token= when cookies are blocked.
+    assert.equal(wsUrl('/ws/presence/'), 'wss://pulsechat.vercel.app/ws/presence/?token=signed-session-token')
+
+    // Logout response with authToken: null clears Bearer token and WS token.
+    globalThis.fetch = async () => new Response(JSON.stringify({ user: null, authToken: null }))
+    await api('/auth/logout/', { method: 'POST' })
+    assert.equal(wsUrl('/ws/presence/'), 'wss://pulsechat.vercel.app/ws/presence/')
+
+    // Manual clearAuthToken also clears token (e.g. on WS 4401).
+    clearAuthToken()
+  } finally {
+    resetCsrfToken()
+    globalThis.fetch = originalFetch
+    if (originalDocument === undefined) delete globalThis.document
+    else globalThis.document = originalDocument
+    if (originalLocation === undefined) delete globalThis.location
+    else globalThis.location = originalLocation
   }
 })
 

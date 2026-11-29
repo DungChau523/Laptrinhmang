@@ -17,7 +17,7 @@ class CorsMiddleware:
         if allowed:
             response['Access-Control-Allow-Origin'] = origin
             response['Access-Control-Allow-Credentials'] = 'true'
-            response['Access-Control-Allow-Headers'] = 'Content-Type, X-CSRFToken'
+            response['Access-Control-Allow-Headers'] = 'Content-Type, X-CSRFToken, X-CSRF-Proof, Authorization'
             response['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
             patch_vary_headers(response, ('Origin',))
         # Mark cross-site SameSite=None; Secure cookies as Partitioned (CHIPS) so

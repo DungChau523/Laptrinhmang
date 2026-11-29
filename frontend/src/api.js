@@ -17,7 +17,10 @@ export class ApiError extends Error {
 const API_BASE = (import.meta.env?.VITE_API_BASE || '').trim().replace(/\/+$/, '').replace(/\/api$/, '')
 const WS_BASE = (import.meta.env?.VITE_WS_BASE || '').trim().replace(/\/+$/, '')
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS', 'TRACE'])
+const AUTH_TOKEN_KEY = 'pulsechat_auth_token'
 let memoryCsrf = ''
+let memoryCsrfProof = ''
+let memoryAuthToken = ''
 let csrfRefreshPromise = null
 
 function readCookieCsrf() {
@@ -36,28 +39,74 @@ function getCsrfToken() {
   return API_BASE ? (memoryCsrf || cookieCsrf) : (cookieCsrf || memoryCsrf)
 }
 
+function getAuthToken() {
+  if (memoryAuthToken) return memoryAuthToken
+  try {
+    const stored = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(AUTH_TOKEN_KEY) || '' : ''
+    if (stored) memoryAuthToken = stored
+    return stored
+  } catch {
+    return ''
+  }
+}
+
+function setAuthToken(token) {
+  memoryAuthToken = typeof token === 'string' ? token : ''
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      if (memoryAuthToken) sessionStorage.setItem(AUTH_TOKEN_KEY, memoryAuthToken)
+      else sessionStorage.removeItem(AUTH_TOKEN_KEY)
+    }
+  } catch {
+    // Ignore storage restrictions in private browsing modes.
+  }
+}
+
+export function clearAuthToken() {
+  setAuthToken('')
+}
+
 export function resetCsrfToken() {
   memoryCsrf = ''
+  memoryCsrfProof = ''
+  setAuthToken('')
+}
+
+function applyAuthTokens(data) {
+  if (!data || typeof data !== 'object') return
+  if (typeof data.csrfToken === 'string') memoryCsrf = data.csrfToken
+  if (typeof data.csrfProof === 'string') memoryCsrfProof = data.csrfProof
+  if ('authToken' in data) setAuthToken(data.authToken || '')
 }
 
 export function wsUrl(path) {
-  if (WS_BASE) return WS_BASE + path
-  if (API_BASE) return API_BASE.replace(/^http/, 'ws') + path
-  return `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}${path}`
+  let url
+  if (WS_BASE) url = WS_BASE + path
+  else if (API_BASE) url = API_BASE.replace(/^http/, 'ws') + path
+  else url = `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}${path}`
+  const token = getAuthToken()
+  if (token && (API_BASE || WS_BASE || !readCookieCsrf())) {
+    url += `${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`
+  }
+  return url
 }
 
 async function refreshCsrf(signal) {
   if (!csrfRefreshPromise) {
     memoryCsrf = ''
+    memoryCsrfProof = ''
     csrfRefreshPromise = (async () => {
       try {
+        const token = getAuthToken()
+        const headers = token ? { Authorization: `Bearer ${token}` } : {}
         const res = await fetch(API_BASE + '/api/auth/session/', {
           method: 'GET',
           credentials: API_BASE ? 'include' : 'same-origin',
           cache: 'no-store',
+          headers,
         })
         const data = await res.json().catch(() => null)
-        if (data && typeof data.csrfToken === 'string') memoryCsrf = data.csrfToken
+        applyAuthTokens(data)
       } finally {
         csrfRefreshPromise = null
       }
@@ -71,7 +120,7 @@ export async function api(path, options = {}, retried = false) {
   const method = (options.method || 'GET').toUpperCase()
   const isUnsafe = !SAFE_METHODS.has(method)
 
-  if (isUnsafe && path !== '/auth/session/' && !getCsrfToken()) {
+  if (isUnsafe && path !== '/auth/session/' && !getCsrfToken() && !memoryCsrfProof && !getAuthToken()) {
     try {
       await refreshCsrf(options.signal)
     } catch (e) {
@@ -80,20 +129,28 @@ export async function api(path, options = {}, retried = false) {
   }
 
   const csrf = getCsrfToken()
+  const authToken = getAuthToken()
+  const headers = {
+    'Content-Type': 'application/json',
+    'X-CSRFToken': csrf,
+    ...(memoryCsrfProof ? { 'X-CSRF-Proof': memoryCsrfProof } : {}),
+    ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+    ...options.headers,
+  }
   let response
   try {
     response = await fetch(API_BASE + '/api' + path, {
       ...(path === '/auth/session/' ? { cache: 'no-store' } : {}),
       ...options,
       credentials: API_BASE ? 'include' : 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf, ...options.headers },
+      headers,
     })
   } catch (e) {
     if (e.name === 'AbortError') throw e
     throw new ApiError('Không thể kết nối máy chủ. Kiểm tra kết nối mạng và backend tại cổng 8000.')
   }
   const data = await response.json().catch(e => { if (e.name === 'AbortError') throw e; return null })
-  if (data && typeof data.csrfToken === 'string') memoryCsrf = data.csrfToken
+  applyAuthTokens(data)
   if (isUnsafe && !retried && path !== '/auth/session/' && response.status === 403 && data?.code === 'csrf_failed') {
     try {
       await refreshCsrf(options.signal)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, wsUrl } from './api'
+import { api, clearAuthToken, wsUrl } from './api'
 import AdminConsole from './AdminConsole'
 import AuthForm from './AuthForm'
 import { createChatConnection, createPresenceConnection, mergeMessages } from './chatConnection'
@@ -1288,6 +1288,7 @@ export default function App() {
   const [openAdminAfterLogin, setOpenAdminAfterLogin] = useState(false)
 
   const clearUser = useCallback(() => {
+    clearAuthToken()
     setUser(null)
     setOpenAdminAfterLogin(false)
   }, [])

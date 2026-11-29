@@ -8,6 +8,7 @@ from django.views.decorators.http import require_GET, require_POST
 from chat.service import auth
 from chat.service.errors import (AccountConflict, AccountDisabled, AuthenticationFailed,
                                  InvalidOperation)
+from config.tokens import make_csrf_proof, make_session_token
 from ..events import revoke_session
 
 
@@ -20,7 +21,16 @@ def session_data(request):
         if request.user.is_authenticated
         else None
     )
-    return {'user': user, 'csrfToken': get_token(request)}
+    auth_token = None
+    if request.user.is_authenticated:
+        if not request.session.session_key:
+            request.session.create()
+        auth_token = make_session_token(request.session.session_key)
+    data = {'user': user, 'csrfToken': get_token(request), 'authToken': auth_token}
+    csrf_proof = make_csrf_proof(request.headers.get('Origin'), request=request)
+    if csrf_proof:
+        data['csrfProof'] = csrf_proof
+    return data
 
 
 @never_cache
