@@ -178,6 +178,15 @@ function ChatPanel({
     <>
       <section className="chat-panel">
         <header className="chat-header">
+          <button
+            type="button"
+            className="icon-button chat-back-btn"
+            title="Quay lại danh sách"
+            aria-label="Quay lại danh sách"
+            onClick={() => { socket.current?.close(); onBack() }}
+          >
+            <Icon name="arrow-left" size={20} />
+          </button>
           <Avatar initials={initials(displayName)} color={avatarColor(avatarSeed)} size="md" online={headerOnline} />
           <div className="chat-header__identity">
             <strong>{displayName}</strong>
@@ -224,7 +233,7 @@ function ChatPanel({
             </button>
             <button
               type="button"
-              className="button button--outline button--sm"
+              className="button button--outline button--sm chat-leave-btn"
               onClick={() => { socket.current?.close(); onBack() }}
             >
               {room.is_direct ? 'Đóng' : 'Rời phòng'}
@@ -315,9 +324,24 @@ function ChatPanel({
       </section>
 
       {detailsOpen && (
-        <aside className="details-panel">
-          <h2>{room.is_direct ? 'Thông tin hội thoại' : 'Thông tin phòng'}</h2>
-          <p className="details-subtitle">Truy cập nhanh và kết nối</p>
+        <>
+          <div className="details-backdrop" onClick={onToggleDetails} aria-hidden="true" />
+          <aside className="details-panel">
+            <div className="details-panel__head">
+              <div>
+                <h2>{room.is_direct ? 'Thông tin hội thoại' : 'Thông tin phòng'}</h2>
+                <p className="details-subtitle">Truy cập nhanh và kết nối</p>
+              </div>
+              <button
+                type="button"
+                className="icon-button details-close-btn"
+                onClick={onToggleDetails}
+                title="Đóng thông tin"
+                aria-label="Đóng thông tin"
+              >
+                <Icon name="x" size={18} />
+              </button>
+            </div>
 
           <div className="details-profile-card">
             <Avatar initials={initials(displayName)} color={avatarColor(avatarSeed)} size="xl" online={headerOnline} />
@@ -405,7 +429,8 @@ function ChatPanel({
               {notice && <p className="alert-banner alert-banner--success" style={{ marginTop: 8 }} role="status">{notice}</p>}
             </div>
           )}
-        </aside>
+          </aside>
+        </>
       )}
     </>
   )
@@ -423,7 +448,7 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
   const [createMode, setCreateMode] = useState('dm')
   const [friendUsername, setFriendUsername] = useState('')
   const [friendNotice, setFriendNotice] = useState('')
-  const [detailsOpen, setDetailsOpen] = useState(true)
+  const [detailsOpen, setDetailsOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth > 1160 : true))
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(false)

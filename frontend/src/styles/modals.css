@@ -1,7 +1,10 @@
 .modal-backdrop {
   position: fixed;
   z-index: 50;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -83,3 +86,12 @@
 .upload-zone strong { color: var(--pc-text); font-size: 14px; }
 .upload-zone > span:not(.avatar) { color: var(--pc-muted); font-size: 12px; }
 .upload-zone__preview { width: 84px; height: 84px; border-radius: 50%; object-fit: cover; }
+
+@media (max-width: 640px) {
+  .modal-backdrop { padding: 12px; }
+  .modal__header { padding: 16px 18px 14px; }
+  .modal__header h2 { font-size: 18px; }
+  .modal__body { padding: 16px 18px; }
+  .modal__footer { padding: 12px 18px; flex-wrap: wrap; }
+  .modal .field input { font-size: 16px; }
+}

@@ -35,9 +35,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   outline-offset: 2px;
 }
 
-.pulsechat-app { width: 100%; height: 100%; overflow: hidden; background: var(--pc-bg); }
+.pulsechat-app { width: 100%; height: 100%; height: 100dvh; overflow: hidden; background: var(--pc-bg); }
 .boot-screen {
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   place-content: center;
   justify-items: center;
@@ -46,7 +47,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   background: var(--pc-bg);
 }
 
-.brand { display: inline-flex; align-items: center; gap: 12px; min-width: 0; color: var(--pc-text); }
+.brand { display: inline-flex; align-items: center; gap: 12px; min-width: 0; flex-shrink: 1; color: var(--pc-text); }
 .brand__mark {
   display: inline-flex;
   width: 36px;
@@ -59,8 +60,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   background: var(--pc-primary);
 }
 .brand__copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.brand__copy strong { font-size: 20px; line-height: 1.18; font-weight: 750; letter-spacing: -0.45px; }
-.brand__copy small { color: var(--pc-muted); font-size: 9px; font-weight: 600; letter-spacing: 0.2px; }
+.brand__copy strong { font-size: 20px; line-height: 1.18; font-weight: 750; letter-spacing: -0.45px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brand__copy small { color: var(--pc-muted); font-size: 9px; font-weight: 600; letter-spacing: 0.2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brand--compact .brand__mark { width: 32px; height: 32px; }
 .brand--compact .brand__copy strong { font-size: 16px; }
 

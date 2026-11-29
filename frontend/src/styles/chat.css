@@ -591,15 +591,129 @@
 .notification-toast__body strong { font-size: 13px; color: var(--pc-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notification-toast__body small { font-size: 12px; color: var(--pc-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+.chat-back-btn { display: none; flex: 0 0 auto; margin-left: -4px; }
+.details-backdrop { display: none; }
+.details-panel__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.details-close-btn { display: none; flex: 0 0 auto; margin: -4px -6px 0 0; }
+
 @media (max-width: 1160px) {
   .messenger-body { grid-template-columns: 64px minmax(240px, 286px) minmax(0, 1fr); }
-  .details-panel { display: none; }
+  .details-backdrop {
+    display: block;
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 34;
+    background: rgba(24, 20, 69, 0.28);
+  }
+  .details-panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 35;
+    width: min(100vw, 340px);
+    box-shadow: -10px 0 32px rgba(24, 20, 69, 0.16);
+    padding-bottom: calc(22px + env(safe-area-inset-bottom));
+  }
+  .details-close-btn { display: inline-flex; }
 }
 @media (max-width: 760px) {
-  .app-topbar { padding: 0 14px; }
+  .app-topbar {
+    height: 56px;
+    min-height: 56px;
+    padding: 0 12px;
+    gap: 8px;
+  }
+  .app-topbar .brand { gap: 9px; }
+  .app-topbar .brand__mark { width: 32px; height: 32px; border-radius: 10px; }
+  .app-topbar .brand__copy strong { font-size: 17px; }
+  .app-topbar .brand__copy small { display: none; }
+  .app-topbar__right { gap: 6px; flex: 0 0 auto; }
   .connection-status, .topbar-profile-btn span:not(.avatar) { display: none; }
-  .messenger-body, .messenger-body--no-details { grid-template-columns: 58px minmax(0, 1fr); }
-  .conversation-sidebar { width: 100%; }
-  .messenger-body--has-room .conversation-sidebar { display: none; }
+  .topbar-profile-btn { padding: 2px; }
+
+  .messenger-body, .messenger-body--no-details {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1;
+    overflow: hidden;
+  }
+  .conversation-sidebar {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    border-right: 0;
+    padding: 14px 12px 10px;
+  }
+  .conversation-sidebar__heading { margin: 0 0 12px 2px; }
+  .conversation-sidebar__heading h1 { font-size: 21px; }
+  .discovery-card { margin-top: 8px; padding: 10px; }
+
+  .app-rail {
+    order: 2;
+    flex-direction: row;
+    width: 100%;
+    flex: 0 0 auto;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    justify-content: space-around;
+    gap: 4px;
+  }
+  .app-rail__main, .app-rail__bottom {
+    flex-direction: row;
+    gap: 4px;
+    flex: 1;
+    justify-content: space-around;
+  }
+  .app-rail button { width: 46px; height: 42px; border-radius: 12px; }
+  .app-rail button.is-active::before {
+    top: -6px;
+    left: 50%;
+    width: 22px;
+    height: 3px;
+    border-radius: 0 0 4px 4px;
+    transform: translateX(-50%);
+  }
+  .app-rail .rail-profile { display: none; }
+
+  .messenger-body--has-room .conversation-sidebar,
+  .messenger-body--has-room .app-rail { display: none; }
   .messenger-body--no-room .chat-empty-panel { display: none; }
+
+  .chat-panel { flex: 1; min-height: 0; width: 100%; }
+  .chat-header {
+    height: 60px;
+    min-height: 60px;
+    padding: 0 10px;
+    gap: 8px;
+  }
+  .chat-back-btn { display: inline-flex; }
+  .chat-leave-btn { display: none; }
+  .chat-header__identity strong { font-size: 14px; }
+  .chat-header__identity span { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chat-header__actions { gap: 2px; flex: 0 0 auto; }
+  .chat-search-input { width: 112px; font-size: 16px; }
+
+  .message-area { padding: 14px 12px 10px; }
+  .message-content { max-width: 86%; padding: 10px 13px 6px; }
+  .composer-alert { margin: 0 12px 6px; }
+  .message-composer-wrap { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
+  .message-composer { min-height: 50px; padding: 4px 6px 4px 12px; gap: 6px; border-radius: 15px; }
+  .send-button { width: 40px; height: 40px; border-radius: 11px; }
+  .composer-hint { display: none; }
+
+  .message-composer textarea,
+  .conversation-search input,
+  .quick-create-room input,
+  .add-member-box input { font-size: 16px; }
+
+  .notification-toast {
+    top: 64px;
+    right: 10px;
+    left: 10px;
+    max-width: none;
+  }
 }
