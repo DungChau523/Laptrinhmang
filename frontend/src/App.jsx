@@ -448,6 +448,7 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
   const [createMode, setCreateMode] = useState('dm')
   const [friendUsername, setFriendUsername] = useState('')
   const [friendNotice, setFriendNotice] = useState('')
+  const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth > 760 : true))
   const [detailsOpen, setDetailsOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth > 1160 : true))
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -475,6 +476,9 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
   const selectRoom = useCallback(roomId => {
     setSelected(roomId)
     setError('')
+    if (roomId && typeof window !== 'undefined' && window.innerWidth <= 760) {
+      setSidebarOpen(false)
+    }
     if (roomId) {
       setUnreadCounts(current => {
         if (!current[roomId]) return current
@@ -826,9 +830,21 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
           busy={busy}
         />
       ) : (
-        <main className="messenger-screen">
+        <main className={`messenger-screen ${activeRoom ? 'messenger-screen--has-room' : 'messenger-screen--no-room'}`}>
           <header className="app-topbar">
-            <Brand />
+            <div className="app-topbar__left">
+              <button
+                type="button"
+                className={`icon-button sidebar-toggle-btn ${sidebarOpen ? 'is-active' : ''}`}
+                onClick={() => setSidebarOpen(v => !v)}
+                title={sidebarOpen ? 'Thu gọn thanh danh sách' : 'Mở thanh danh sách'}
+                aria-label={sidebarOpen ? 'Thu gọn thanh danh sách' : 'Mở thanh danh sách'}
+                aria-expanded={sidebarOpen}
+              >
+                <Icon name="panel-left" size={19} />
+              </button>
+              <Brand />
+            </div>
             <div className="app-topbar__right">
               <span className={`connection-status ${presenceConnected ? '' : 'connection-status--warn'}`} role="status">
                 <i className={presenceConnected ? '' : 'dot--warn'} />
@@ -845,14 +861,14 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
           </header>
 
           <div
-            className={`messenger-body ${!detailsOpen || !activeRoom ? 'messenger-body--no-details' : ''} ${activeRoom ? 'messenger-body--has-room' : 'messenger-body--no-room'}`}
+            className={`messenger-body ${!detailsOpen || !activeRoom ? 'messenger-body--no-details' : ''} ${activeRoom ? 'messenger-body--has-room' : 'messenger-body--no-room'} ${sidebarOpen ? 'messenger-body--sidebar-open' : 'messenger-body--sidebar-collapsed'}`}
           >
             <nav className="app-rail" aria-label="Điều hướng chính">
               <div className="app-rail__main">
                 <button
                   type="button"
                   className={sidebarMode === 'chats' && filter !== 'groups' ? 'is-active' : ''}
-                  onClick={() => { setSidebarMode('chats'); setFilter('all'); setError(''); setFriendNotice('') }}
+                  onClick={() => { setSidebarOpen(true); setSidebarMode('chats'); setFilter('all'); setError(''); setFriendNotice('') }}
                   title="Tất cả tin nhắn"
                 >
                   <Icon name="mail" size={21} />
@@ -861,7 +877,7 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
                 <button
                   type="button"
                   className={sidebarMode === 'friends' ? 'is-active' : ''}
-                  onClick={() => { setSidebarMode('friends'); setError(''); setFriendNotice('') }}
+                  onClick={() => { setSidebarOpen(true); setSidebarMode('friends'); setError(''); setFriendNotice('') }}
                   title="Bạn bè & Lời mời kết bạn"
                 >
                   <Icon name="contact" size={21} />
@@ -870,7 +886,7 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
                 <button
                   type="button"
                   className={sidebarMode === 'chats' && filter === 'groups' ? 'is-active' : ''}
-                  onClick={() => { setSidebarMode('chats'); setFilter('groups'); setError(''); setFriendNotice('') }}
+                  onClick={() => { setSidebarOpen(true); setSidebarMode('chats'); setFilter('groups'); setError(''); setFriendNotice('') }}
                   title="Phòng chat nhóm"
                 >
                   <Icon name="users" size={21} />
@@ -891,6 +907,7 @@ function PulseWorkspace({ user, onLogout, openAdminInitially = false }) {
               </div>
             </nav>
 
+            <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} aria-hidden="true" />
             <aside className="conversation-sidebar">
               {sidebarMode === 'friends' ? (
                 <>

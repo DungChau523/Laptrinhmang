@@ -16,6 +16,8 @@
   border-bottom: 1px solid var(--pc-line);
   background: #fff;
 }
+.app-topbar__left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sidebar-toggle-btn { flex: 0 0 auto; }
 .app-topbar__right { display: flex; align-items: center; gap: 16px; }
 .topbar-profile-btn {
   display: inline-flex;
@@ -32,17 +34,17 @@
 .topbar-profile-btn:hover { background: var(--pc-soft); }
 
 .messenger-body {
-  display: grid;
-  grid-template-columns: 76px minmax(260px, 326px) minmax(0, 1fr) 292px;
+  display: flex;
   min-height: 0;
   flex: 1;
+  overflow: hidden;
 }
-.messenger-body--no-details {
-  grid-template-columns: 76px minmax(260px, 326px) minmax(0, 1fr);
-}
+.sidebar-backdrop { display: none; }
 
 .app-rail {
   display: flex;
+  width: 76px;
+  flex: 0 0 76px;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
@@ -83,11 +85,28 @@
 .conversation-sidebar {
   position: relative;
   display: flex;
+  width: 316px;
+  flex: 0 0 316px;
   min-height: 0;
   flex-direction: column;
+  overflow: hidden;
   padding: 20px 16px 16px;
   border-right: 1px solid var(--pc-line);
   background: #fff;
+  transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    flex-basis 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    padding 0.24s ease,
+    opacity 0.2s ease,
+    border-color 0.2s ease;
+}
+.messenger-body--sidebar-collapsed .conversation-sidebar {
+  width: 0;
+  flex-basis: 0;
+  padding-left: 0;
+  padding-right: 0;
+  border-right-color: transparent;
+  opacity: 0;
+  pointer-events: none;
 }
 .conversation-sidebar__heading {
   display: flex;
@@ -236,7 +255,7 @@
 .discovery-card em { display: inline-flex; align-items: center; gap: 6px; margin-top: 2px; color: var(--pc-green); font-size: 10px; font-style: normal; font-weight: 600; }
 .discovery-card em i { width: 6px; height: 6px; }
 
-.chat-panel { display: flex; min-width: 0; min-height: 0; flex-direction: column; background: #f9f8ff; }
+.chat-panel { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; flex-direction: column; background: #f9f8ff; }
 .chat-header {
   display: flex;
   height: 76px;
@@ -375,6 +394,8 @@
 .chat-empty-card p { margin: 0; font-size: 13px; color: var(--pc-muted); line-height: 1.6; }
 
 .details-panel {
+  width: 292px;
+  flex: 0 0 292px;
   min-height: 0;
   overflow: auto;
   padding: 22px 18px;
@@ -597,7 +618,8 @@
 .details-close-btn { display: none; flex: 0 0 auto; margin: -4px -6px 0 0; }
 
 @media (max-width: 1160px) {
-  .messenger-body { grid-template-columns: 64px minmax(240px, 286px) minmax(0, 1fr); }
+  .app-rail { width: 64px; flex-basis: 64px; }
+  .conversation-sidebar { width: 272px; flex-basis: 272px; }
   .details-backdrop {
     display: block;
     position: fixed;
@@ -627,6 +649,8 @@
     padding: 0 12px;
     gap: 8px;
   }
+  .app-topbar__left { gap: 6px; }
+  .messenger-screen--no-room .sidebar-toggle-btn { display: none; }
   .app-topbar .brand { gap: 9px; }
   .app-topbar .brand__mark { width: 32px; height: 32px; border-radius: 10px; }
   .app-topbar .brand__copy strong { font-size: 17px; }
@@ -642,12 +666,16 @@
     flex: 1;
     overflow: hidden;
   }
-  .conversation-sidebar {
+  .messenger-body--no-room .conversation-sidebar {
     flex: 1;
     min-height: 0;
     width: 100%;
+    flex-basis: auto;
     border-right: 0;
     padding: 14px 12px 10px;
+    opacity: 1;
+    pointer-events: auto;
+    transition: none;
   }
   .conversation-sidebar__heading { margin: 0 0 12px 2px; }
   .conversation-sidebar__heading h1 { font-size: 21px; }
@@ -679,8 +707,37 @@
   }
   .app-rail .rail-profile { display: none; }
 
-  .messenger-body--has-room .conversation-sidebar,
   .messenger-body--has-room .app-rail { display: none; }
+  .messenger-body--has-room .conversation-sidebar {
+    position: fixed;
+    top: 56px;
+    bottom: 0;
+    left: 0;
+    z-index: 33;
+    width: min(86vw, 320px);
+    flex-basis: auto;
+    padding: 14px 12px calc(12px + env(safe-area-inset-bottom));
+    border-right: 1px solid var(--pc-line);
+    box-shadow: 10px 0 32px rgba(24, 20, 69, 0.16);
+    opacity: 1;
+    transform: translateX(-105%);
+    pointer-events: none;
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .messenger-body--has-room.messenger-body--sidebar-open .conversation-sidebar {
+    transform: translateX(0);
+    pointer-events: auto;
+  }
+  .messenger-body--has-room.messenger-body--sidebar-open .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    top: 56px;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 32;
+    background: rgba(24, 20, 69, 0.28);
+  }
   .messenger-body--no-room .chat-empty-panel { display: none; }
 
   .chat-panel { flex: 1; min-height: 0; width: 100%; }
